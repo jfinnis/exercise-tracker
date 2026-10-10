@@ -1,0 +1,22 @@
+# Local-only agent scratch space (issue tracker, specs) — not tracked in the repo
+.scratch/
+.data/
+examples/
+
+# Dependencies
+node_modules/
+
+# Built static app and the published snapshot (`next --app` writes here)
+app/dist/
+
+# SQLite database files
+*.db
+*.db.bak*
+*.sqlite
+*.sqlite3
+
+# Env / secrets (Gmail App Password, etc.)
+.env
+.env.*
+!.env.example
+.nvim.lua
