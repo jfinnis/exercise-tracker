@@ -17,9 +17,14 @@
     },
     "devDependencies": {
         "@biomejs/biome": "2.3.15",
-        "@types/bun": "latest"
+        "@types/bun": "latest",
+        "@types/mailparser": "3.9.0"
     },
     "peerDependencies": {
         "typescript": "^5"
+    },
+    "dependencies": {
+        "imapflow": "2.2.4",
+        "mailparser": "3.9.34"
     }
 }
