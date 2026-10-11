@@ -53,21 +53,32 @@ describe('imapConfigFromEnv', () => {
     test('reads host, user, and app password from the documented env vars', () => {
         const config = imapConfigFromEnv({
             IMAP_USER: 'capture@gmail.com',
-            IMAP_APP_PASSWORD: 'abcd efgh ijkl mnop',
+            IMAP_APP_PASSWORD: 'fake-app-password',
         })
 
         expect(config).toEqual({
             host: 'imap.gmail.com',
             port: 993,
             secure: true,
-            auth: { user: 'capture@gmail.com', pass: 'abcd efgh ijkl mnop' },
+            auth: { user: 'capture@gmail.com', pass: 'fake-app-password' },
         })
+    })
+
+    test('strips the display spaces Gmail shows in the app password', () => {
+        // Gmail presents the 16-char App Password as four space-separated groups,
+        // but IMAP auth rejects the spaces, so they must be removed.
+        const config = imapConfigFromEnv({
+            IMAP_USER: 'capture@gmail.com',
+            IMAP_APP_PASSWORD: 'fake pass with spaces',
+        })
+
+        expect(config.auth).toEqual({ user: 'capture@gmail.com', pass: 'fakepasswithspaces' })
     })
 
     test('allows overriding host and port from env', () => {
         const config = imapConfigFromEnv({
             IMAP_USER: 'capture@gmail.com',
-            IMAP_APP_PASSWORD: 'secret',
+            IMAP_APP_PASSWORD: 'fake-app-password',
             IMAP_HOST: 'imap.example.com',
             IMAP_PORT: '1993',
         })

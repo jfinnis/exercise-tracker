@@ -54,12 +54,16 @@ export function imapConfigFromEnv(env: ImapEnv): ImapFlowOptions {
         throw new Error('IMAP_USER is not set (the dedicated Gmail address to read from)')
     }
 
-    const pass = env.IMAP_APP_PASSWORD
-    if (!pass) {
+    const rawPass = env.IMAP_APP_PASSWORD
+    if (!rawPass) {
         throw new Error(
             'IMAP_APP_PASSWORD is not set (the Gmail App Password for the capture account)'
         )
     }
+    // Gmail shows the 16-character App Password in four space-separated groups
+    // for readability, but IMAP auth rejects the spaces. Strip them so the
+    // value works whether it was copied with or without the display spaces.
+    const pass = rawPass.replace(/\s/g, '')
 
     const host = env.IMAP_HOST ?? 'imap.gmail.com'
     const port = env.IMAP_PORT === undefined ? 993 : Number(env.IMAP_PORT)

@@ -13,20 +13,29 @@ inbox and not a `+alias`. A dedicated account keeps the ingest query trivially
 
 ## 2. Enable 2-Step Verification (2FA)
 
-App Passwords are only available once 2-Step Verification is on.
+App Passwords are only available once 2-Step Verification is on. **Adding an
+Authenticator app on its own is not enough** — you must actually turn on
+2-Step Verification.
 
 1. Sign in to the dedicated account.
 2. Go to Google Account → **Security**.
-3. Turn on **2-Step Verification** and finish the prompts.
+3. Click **2-Step Verification** (it will say "off") and finish the prompts
+   until the page shows it is **On**.
 
 ## 3. Generate an App Password
 
-1. In Google Account → **Security**, open **App passwords** (search for it if it
-   is not listed; it appears only after 2FA is enabled).
+1. Open the App Passwords page. There is no menu item for it; either search
+   **"App passwords"** in the Google Account search bar, or go directly to
+   <https://myaccount.google.com/apppasswords>. (That page only works once 2FA
+   is on — if it errors or redirects, finish step 2 first.)
 2. Create a new App Password (any app name, e.g. "workout-capture").
-3. Google shows a 16-character password, usually displayed as four groups of
-   four (for example `abcd efgh ijkl mnop`). Copy it. You can paste it with or
-   without the spaces.
+3. Google shows a 16-character password displayed as four groups of four (for
+   example `abcd efgh ijkl mnop`). Copy it now — it is shown only once.
+
+Store it **without the spaces** (`abcdefghijklmnop`); the spaces are only a
+display aid and are not part of the password. (The client strips any spaces
+defensively, so a value pasted with them still works, but no-spaces is the
+canonical form.)
 
 The App Password is the value of `IMAP_APP_PASSWORD` below. Store it only in a
 local `.env` file — `.env` and `.env.*` are gitignored, so the secret is never
@@ -52,7 +61,7 @@ Example `.env` (not committed):
 
 ```sh
 IMAP_USER=my-capture-account@gmail.com
-IMAP_APP_PASSWORD=abcd efgh ijkl mnop
+IMAP_APP_PASSWORD=abcdefghijklmnop
 ```
 
 ## What the client does
