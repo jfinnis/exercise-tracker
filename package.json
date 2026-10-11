@@ -1,0 +1,25 @@
+{
+    "name": "exercise-tracking",
+    "version": "0.1.0",
+    "private": true,
+    "type": "module",
+    "module": "src/cli.ts",
+    "bin": {
+        "workout": "src/cli.ts"
+    },
+    "scripts": {
+        "start": "bun run src/cli.ts",
+        "test": "bun test",
+        "typecheck": "tsc --noEmit",
+        "check": "biome check .",
+        "format": "biome format --write .",
+        "lint": "biome lint ."
+    },
+    "devDependencies": {
+        "@biomejs/biome": "2.3.15",
+        "@types/bun": "latest"
+    },
+    "peerDependencies": {
+        "typescript": "^5"
+    }
+}
