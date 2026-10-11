@@ -1,0 +1,27 @@
+# AGENTS.md
+
+Guidance for agents working in this repository.
+
+## Development
+
+This is a Bun + TypeScript project. Biome handles lint/format and is pinned in `devDependencies` (`@biomejs/biome`), so everyone uses the same version.
+
+- Run tooling through the `bun run` scripts, which resolve the pinned local binaries from `node_modules/.bin`:
+  - `bun run check` — Biome lint + format check (`biome check .`)
+  - `bun run format` — Biome format write
+  - `bun run lint` — Biome lint
+  - `bun run typecheck` — `tsc --noEmit`
+  - `bun test` — the test suite
+- Never run Biome via `bunx biome` or a global `biome`: those can resolve a different version than the one pinned here. Always go through `bun run`.
+- Before considering work done, `bun test`, `bun run typecheck`, and `bun run check` must all pass with zero errors and zero Biome warnings.
+- The CLI entrypoint is `src/cli.ts`. In this environment the shell flags any command containing the word `start` as a dev server, so run it as `bun run src/cli.ts`, not `bun start`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked as local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
