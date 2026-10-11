@@ -7,19 +7,31 @@ describe('cli', () => {
         expect(usage()).toContain('ingest')
     })
 
-    test('no command exits 0 (prints usage)', () => {
-        expect(run([])).toBe(0)
+    test('no command exits 0 (prints usage)', async () => {
+        expect(await run([])).toBe(0)
     })
 
-    test('help exits 0', () => {
-        expect(run(['help'])).toBe(0)
+    test('help exits 0', async () => {
+        expect(await run(['help'])).toBe(0)
     })
 
-    test('ingest stub exits 0', () => {
-        expect(run(['ingest'])).toBe(0)
+    test('unknown command exits 1', async () => {
+        expect(await run(['nope'])).toBe(1)
     })
 
-    test('unknown command exits 1', () => {
-        expect(run(['nope'])).toBe(1)
+    test('ingest without credentials fails cleanly (exit 1, no throw)', async () => {
+        const user = process.env.IMAP_USER
+        const pass = process.env.IMAP_APP_PASSWORD
+        delete process.env.IMAP_USER
+        delete process.env.IMAP_APP_PASSWORD
+        try {
+            expect(await run(['ingest'])).toBe(1)
+        } finally {
+            if (user !== undefined) process.env.IMAP_USER = user
+            if (pass !== undefined) process.env.IMAP_APP_PASSWORD = pass
+        }
     })
+
+    // The successful `ingest` path is tested at the ingestDryRun/formatSession
+    // seam in ingest.test.ts; a live run requires a real IMAP account.
 })

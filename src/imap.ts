@@ -8,7 +8,7 @@ import { simpleParser } from 'mailparser'
  */
 export const INGESTED_LABEL = 'ingested'
 
-/** A message as the capture side exposes it: plain-text body plus its message-id. */
+/** A message as the capture side exposes it: plain-text body, message-id, and sent date. */
 export interface FetchedMessage {
     /** IMAP UID, used to address the message for archiving. */
     uid: number
@@ -16,6 +16,12 @@ export interface FetchedMessage {
     body: string
     /** The RFC822 Message-ID header, used as the session's source-msg for traceability. */
     messageId: string
+    /**
+     * When the email was sent. Ingest uses this as the session date when the body
+     * has no `date:` override (see ticket 03). Falls back to the IMAP internal
+     * date, then to the fetch time, so it is always a real Date.
+     */
+    sentDate: Date
 }
 
 /**
@@ -128,10 +134,20 @@ export function createImapClient(config: ImapFlowOptions): ImapClient {
             const messages: FetchedMessage[] = []
             const lock = await flow.getMailboxLock('INBOX')
             try {
-                for await (const msg of flow.fetch('1:*', { uid: true, source: true })) {
+                for await (const msg of flow.fetch('1:*', {
+                    uid: true,
+                    source: true,
+                    envelope: true,
+                    internalDate: true,
+                })) {
                     if (!msg.source) continue
                     const { body, messageId } = await extractMessage(msg.source)
-                    messages.push({ uid: msg.uid, body, messageId })
+                    // Prefer the envelope Date header, fall back to the IMAP internal
+                    // date, then to now — so sentDate is always a real Date. The
+                    // envelope date may arrive as a string, so coerce it.
+                    const rawDate = msg.envelope?.date ?? msg.internalDate
+                    const sentDate = rawDate ? new Date(rawDate) : new Date()
+                    messages.push({ uid: msg.uid, body, messageId, sentDate })
                 }
             } finally {
                 lock.release()

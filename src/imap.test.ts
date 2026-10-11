@@ -151,16 +151,18 @@ describe('extractMessage', () => {
 
 describe('listMessages', () => {
     test('returns the body and message-id of every inbox message', async () => {
+        const d1 = new Date('2026-10-10T18:00:00Z')
+        const d2 = new Date('2026-10-11T18:00:00Z')
         const client = fakeClient([
-            { uid: 1, body: 'Bench Press: 135x5', messageId: '<a@mail>' },
-            { uid: 2, body: 'Squat: 225x5', messageId: '<b@mail>' },
+            { uid: 1, body: 'Bench Press: 135x5', messageId: '<a@mail>', sentDate: d1 },
+            { uid: 2, body: 'Squat: 225x5', messageId: '<b@mail>', sentDate: d2 },
         ])
 
         const messages = await listMessages(client)
 
         expect(messages).toEqual([
-            { uid: 1, body: 'Bench Press: 135x5', messageId: '<a@mail>' },
-            { uid: 2, body: 'Squat: 225x5', messageId: '<b@mail>' },
+            { uid: 1, body: 'Bench Press: 135x5', messageId: '<a@mail>', sentDate: d1 },
+            { uid: 2, body: 'Squat: 225x5', messageId: '<b@mail>', sentDate: d2 },
         ])
     })
 
@@ -173,7 +175,9 @@ describe('listMessages', () => {
 
 describe('markIngested', () => {
     test('archives the message out of the inbox and applies the ingested label', async () => {
-        const client = fakeClient([{ uid: 7, body: 'Row: 95x10', messageId: '<c@mail>' }])
+        const client = fakeClient([
+            { uid: 7, body: 'Row: 95x10', messageId: '<c@mail>', sentDate: new Date() },
+        ])
 
         await markIngested(client, 7)
 
@@ -181,7 +185,9 @@ describe('markIngested', () => {
     })
 
     test('does not archive anything just from listing (fetch stays read-only)', async () => {
-        const client = fakeClient([{ uid: 7, body: 'Row: 95x10', messageId: '<c@mail>' }])
+        const client = fakeClient([
+            { uid: 7, body: 'Row: 95x10', messageId: '<c@mail>', sentDate: new Date() },
+        ])
 
         await listMessages(client)
 
