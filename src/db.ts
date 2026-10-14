@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite'
+import type { ParsedSession } from './parser.ts'
 
 /** Default on-disk database path; honours the `*.db` gitignore convention. */
 export const DEFAULT_DB_PATH = 'workouts.db'
@@ -56,4 +57,60 @@ export function initSchema(db: Database): void {
             duration_s  INTEGER
         )
     `)
+}
+
+/**
+ * Persist one parsed session and its sets/jogs. Exercises are upserted by
+ * exact-match name ignoring case (ADR-0006); the first-seen capitalisation is
+ * kept as canonical. Returns the new session id.
+ */
+export function saveSession(
+    db: Database,
+    session: ParsedSession,
+    sourceMsg: string | null
+): number {
+    const write = db.transaction(() => {
+        const sessionResult = db
+            .query('INSERT INTO sessions (date, week, note, source_msg) VALUES (?1, ?2, ?3, ?4)')
+            .run(session.date, session.week, session.note, sourceMsg)
+        const sessionId = Number(sessionResult.lastInsertRowid)
+
+        for (const exercise of session.exercises) {
+            const existing = db
+                .query('SELECT id FROM exercises WHERE name = ?1 COLLATE NOCASE')
+                .get(exercise.name) as { id: number } | null
+            let exerciseId: number
+            if (existing) {
+                exerciseId = existing.id
+            } else {
+                const exerciseResult = db
+                    .query('INSERT INTO exercises (name) VALUES (?1)')
+                    .run(exercise.name)
+                exerciseId = Number(exerciseResult.lastInsertRowid)
+            }
+
+            for (const set of exercise.sets) {
+                db.query(
+                    'INSERT INTO sets (session_id, exercise_id, position, weight, is_bodyweight, reps) VALUES (?1, ?2, ?3, ?4, ?5, ?6)'
+                ).run(
+                    sessionId,
+                    exerciseId,
+                    set.position,
+                    set.weight,
+                    set.isBodyweight ? 1 : 0,
+                    set.reps
+                )
+            }
+        }
+
+        for (const jog of session.jogs) {
+            db.query(
+                'INSERT INTO jogs (session_id, distance_mi, duration_s) VALUES (?1, ?2, ?3)'
+            ).run(sessionId, jog.distanceMi, jog.durationS)
+        }
+
+        return sessionId
+    })
+
+    return write()
 }

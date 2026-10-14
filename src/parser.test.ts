@@ -142,6 +142,27 @@ describe('parseWorkoutEmail — jog', () => {
         expect(result.warnings).toEqual([])
     })
 
+    test('parses a duration-only jog (MM:SS) with null distance', () => {
+        const result = parseWorkoutEmail('Jog: 25:00', SENT)
+
+        expect(result.jogs).toEqual([{ distanceMi: null, durationS: 25 * 60 }])
+        expect(result.warnings).toEqual([])
+    })
+
+    test('parses a duration-only jog in Nmin shorthand with null distance', () => {
+        const result = parseWorkoutEmail('Jog: 25min', SENT)
+
+        expect(result.jogs).toEqual([{ distanceMi: null, durationS: 25 * 60 }])
+        expect(result.warnings).toEqual([])
+    })
+
+    test('parses a duration-only jog in Nm shorthand with null distance', () => {
+        const result = parseWorkoutEmail('Jog: 18m', SENT)
+
+        expect(result.jogs).toEqual([{ distanceMi: null, durationS: 18 * 60 }])
+        expect(result.warnings).toEqual([])
+    })
+
     test('a jog alongside lifting lands in jogs, lifts in exercises', () => {
         const body = 'Bench Press: 135x5\nJog: 2m in 15:30'
         const result = parseWorkoutEmail(body, SENT)

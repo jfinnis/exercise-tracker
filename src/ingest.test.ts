@@ -120,6 +120,18 @@ describe('formatSession', () => {
         expect(text).not.toContain('bw x 1')
     })
 
+    test('renders a duration-only jog without miles', () => {
+        const text = formatSession(
+            session({
+                jogs: [{ distanceMi: null, durationS: 25 * 60 }],
+            })
+        )
+
+        expect(text).toContain('Jog')
+        expect(text).toContain('25:00')
+        expect(text.toLowerCase()).not.toContain('null')
+    })
+
     test('surfaces warnings prominently', () => {
         const text = formatSession(
             session({ warnings: ['week 9 is outside the expected range 1-6'] })

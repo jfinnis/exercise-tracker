@@ -35,7 +35,11 @@ export function formatSession(session: ParsedSession): string {
     for (const jog of session.jogs) {
         const mins = Math.floor(jog.durationS / 60)
         const secs = String(jog.durationS % 60).padStart(2, '0')
-        lines.push(`  Jog: ${jog.distanceMi}mi in ${mins}:${secs}`)
+        if (jog.distanceMi === null) {
+            lines.push(`  Jog: ${mins}:${secs}`)
+        } else {
+            lines.push(`  Jog: ${jog.distanceMi}mi in ${mins}:${secs}`)
+        }
     }
 
     for (const warning of session.warnings) {

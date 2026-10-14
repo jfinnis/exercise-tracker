@@ -11,7 +11,7 @@ export interface ParsedExercise {
 }
 
 export interface ParsedJog {
-    distanceMi: number
+    distanceMi: number | null
     durationS: number
 }
 
@@ -67,16 +67,34 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
         }
 
         if (name.toLowerCase() === 'jog') {
-            const match = rest.match(/^([\d.]+)\s*m\s+in\s+(\d+):(\d{2})$/i)
-            if (match) {
-                const [, dist, mins, secs] = match
+            const full = rest.match(/^([\d.]+)\s*m\s+in\s+(\d+):(\d{2})$/i)
+            if (full) {
+                const [, dist, mins, secs] = full
                 jogs.push({
                     distanceMi: Number(dist),
                     durationS: Number(mins) * 60 + Number(secs),
                 })
-            } else {
-                warnings.push(`could not parse jog line: "${line}"`)
+                continue
             }
+            const mmss = rest.match(/^(\d+):(\d{2})$/)
+            if (mmss) {
+                const [, mins, secs] = mmss
+                jogs.push({
+                    distanceMi: null,
+                    durationS: Number(mins) * 60 + Number(secs),
+                })
+                continue
+            }
+            const minsOnly = rest.match(/^(\d+)\s*m(?:in)?s?$/i)
+            if (minsOnly) {
+                const [, mins] = minsOnly
+                jogs.push({
+                    distanceMi: null,
+                    durationS: Number(mins) * 60,
+                })
+                continue
+            }
+            warnings.push(`could not parse jog line: "${line}"`)
             continue
         }
 

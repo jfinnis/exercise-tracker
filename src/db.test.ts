@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { initSchema, openDatabase } from './db.ts'
+import { initSchema, openDatabase, saveSession } from './db.ts'
+import type { ParsedSession } from './parser.ts'
 
 interface ColumnInfo {
     name: string
@@ -139,6 +140,145 @@ describe('openDatabase — foreign keys', () => {
         const db = freshDb()
         const row = db.query('PRAGMA foreign_keys').get() as { foreign_keys: number }
         expect(row.foreign_keys).toBe(1)
+        db.close()
+    })
+})
+
+function parsedSession(overrides: Partial<ParsedSession> = {}): ParsedSession {
+    return {
+        date: '2024-09-06',
+        week: 1,
+        note: null,
+        exercises: [],
+        jogs: [],
+        warnings: [],
+        ...overrides,
+    }
+}
+
+describe('saveSession', () => {
+    test('writes a session with exercises, sets, and source message-id', () => {
+        const db = freshDb()
+        const id = saveSession(
+            db,
+            parsedSession({
+                exercises: [
+                    {
+                        name: 'Ballet Squat',
+                        sets: [
+                            { position: 1, weight: 30, isBodyweight: false, reps: 20 },
+                            { position: 2, weight: 30, isBodyweight: false, reps: 20 },
+                        ],
+                    },
+                ],
+            }),
+            '<msg-1@mail>'
+        )
+
+        const sessions = db
+            .query('SELECT date, week, note, source_msg FROM sessions WHERE id = ?1')
+            .all(id) as {
+            date: string
+            week: number | null
+            note: string | null
+            source_msg: string | null
+        }[]
+        expect(sessions).toEqual([
+            { date: '2024-09-06', week: 1, note: null, source_msg: '<msg-1@mail>' },
+        ])
+        const sets = db
+            .query(
+                'SELECT position, weight, is_bodyweight, reps FROM sets WHERE session_id = ?1 ORDER BY position'
+            )
+            .all(id) as {
+            position: number
+            weight: number | null
+            is_bodyweight: number
+            reps: number
+        }[]
+        expect(sets).toEqual([
+            { position: 1, weight: 30, is_bodyweight: 0, reps: 20 },
+            { position: 2, weight: 30, is_bodyweight: 0, reps: 20 },
+        ])
+        db.close()
+    })
+
+    test('upserts exercises case-insensitively, keeping the first-seen name', () => {
+        const db = freshDb()
+        saveSession(
+            db,
+            parsedSession({
+                exercises: [
+                    {
+                        name: 'DB Curl',
+                        sets: [{ position: 1, weight: 15, isBodyweight: false, reps: 15 }],
+                    },
+                ],
+            }),
+            null
+        )
+        saveSession(
+            db,
+            parsedSession({
+                date: '2024-09-05',
+                exercises: [
+                    {
+                        name: 'db curl',
+                        sets: [{ position: 1, weight: 20, isBodyweight: false, reps: 20 }],
+                    },
+                ],
+            }),
+            null
+        )
+
+        const exercises = db.query('SELECT name FROM exercises').all() as { name: string }[]
+        expect(exercises).toEqual([{ name: 'DB Curl' }])
+        const setCount = db.query('SELECT COUNT(*) AS n FROM sets').get() as { n: number }
+        expect(setCount.n).toBe(2)
+        db.close()
+    })
+
+    test('stores bodyweight sets with null weight and the flag set', () => {
+        const db = freshDb()
+        const id = saveSession(
+            db,
+            parsedSession({
+                exercises: [
+                    {
+                        name: 'Leg Raises',
+                        sets: [{ position: 1, weight: null, isBodyweight: true, reps: 25 }],
+                    },
+                ],
+            }),
+            null
+        )
+
+        const rows = db
+            .query('SELECT weight, is_bodyweight, reps FROM sets WHERE session_id = ?1')
+            .all(id) as {
+            weight: number | null
+            is_bodyweight: number
+            reps: number
+        }[]
+        expect(rows).toEqual([{ weight: null, is_bodyweight: 1, reps: 25 }])
+        db.close()
+    })
+
+    test('writes jogs, allowing a null distance for duration-only jogs', () => {
+        const db = freshDb()
+        const id = saveSession(
+            db,
+            parsedSession({ jogs: [{ distanceMi: null, durationS: 1500 }] }),
+            null
+        )
+
+        const rows = db
+            .query('SELECT distance_mi, duration_s FROM jogs WHERE session_id = ?1')
+            .all(id) as {
+            distance_mi: number | null
+            duration_s: number
+        }[]
+        expect(rows).toEqual([{ distance_mi: null, duration_s: 1500 }])
         db.close()
     })
 })
