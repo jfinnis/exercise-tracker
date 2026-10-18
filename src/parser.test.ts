@@ -149,18 +149,13 @@ describe('parseWorkoutEmail — jog', () => {
         expect(result.warnings).toEqual([])
     })
 
-    test('parses a duration-only jog in Nmin shorthand with null distance', () => {
+    test('a minutes-shorthand jog (not a supported form) warns and is not recorded', () => {
+        // Only `Nm in MM:SS` and bare `MM:SS` are supported; `25min` / `18m` are not.
         const result = parseWorkoutEmail('Jog: 25min', SENT)
 
-        expect(result.jogs).toEqual([{ distanceMi: null, durationS: 25 * 60 }])
-        expect(result.warnings).toEqual([])
-    })
-
-    test('parses a duration-only jog in Nm shorthand with null distance', () => {
-        const result = parseWorkoutEmail('Jog: 18m', SENT)
-
-        expect(result.jogs).toEqual([{ distanceMi: null, durationS: 18 * 60 }])
-        expect(result.warnings).toEqual([])
+        expect(result.jogs).toEqual([])
+        expect(result.warnings).toHaveLength(1)
+        expect(result.warnings[0]).toContain('jog')
     })
 
     test('a jog alongside lifting lands in jogs, lifts in exercises', () => {

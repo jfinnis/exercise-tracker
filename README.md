@@ -23,7 +23,9 @@ Rules:
 - **One exercise per line:** `Name: weightxreps, weightxreps, ...` — each `weightxreps` is one set, in order.
 - **Single rep → just the weight:** `60` means `60x1`. A plank held 60, 50, 40 seconds is `Plank: 60, 50, 40`.
 - **Bodyweight → `bw`:** `Pull Up: bwx8, bwx8` (or bare `bw` for a single rep).
-- **Jog → its own line:** `Jog: 3.1m in 28:00` (miles, then `MM:SS`).
+- **Jog → its own line**, in one of two forms:
+  - `Jog: 3.1m in 28:00` — distance (miles) then duration (`MM:SS`).
+  - `Jog: 25:00` — duration only, for when you don't know the distance (e.g. a non-treadmill run).
 - **Optional header lines** (must come first, before the exercises):
   - `date: 2026-10-10` — only when logging a past day; otherwise the email's sent date is used.
   - `week: 3` — the training-cycle week (1–6 expected).

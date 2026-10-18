@@ -10,6 +10,15 @@ A bare token with no `x` means a single rep: `W` is equivalent to `Wx1`, and `bw
 
 Time-based holds use this directly: a plank is written as its duration in seconds for one rep, e.g. `Plank: 60, 50, 40` (three holds of 60, 50, 40 seconds). The "weight" column therefore stores seconds for holds, which reads naturally and needs no exercise-specific logic — consistent with the decision not to model time as a distinct type.
 
+## Jog lines
+
+A jog is its own line (not a `weight x reps` set) and is accepted in exactly two forms:
+
+- `Jog: 3.1m in 28:00` — distance in miles, then duration as `MM:SS`.
+- `Jog: 25:00` — duration only, with no distance, for runs where the distance is unknown (e.g. off a treadmill). Distance is stored as null.
+
+Only these two forms are accepted; anything else (e.g. `25min`, `18m`) warns and is not recorded, surfaced in the dry-run before commit. Two forms were chosen over a looser grammar for consistency — distance-known and distance-unknown are the only two real cases.
+
 ## Consequences
 
 The old notes file gets a one-time reformat to this grammar before it is imported. Typing is slightly more verbose at the gym than the old shorthand, though the single-rep shorthand recovers some of that for holds and one-rep efforts.

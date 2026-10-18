@@ -85,15 +85,6 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
                 })
                 continue
             }
-            const minsOnly = rest.match(/^(\d+)\s*m(?:in)?s?$/i)
-            if (minsOnly) {
-                const [, mins] = minsOnly
-                jogs.push({
-                    distanceMi: null,
-                    durationS: Number(mins) * 60,
-                })
-                continue
-            }
             warnings.push(`could not parse jog line: "${line}"`)
             continue
         }
