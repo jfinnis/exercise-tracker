@@ -1,13 +1,26 @@
-import type { ImapClient } from './imap.ts'
-import { listMessages } from './imap.ts'
+import type { Database } from 'bun:sqlite'
+import { saveSession } from './db.ts'
+import type { FetchedMessage, ImapClient } from './imap.ts'
+import { listMessages, markIngested } from './imap.ts'
 import type { ParsedSession } from './parser.ts'
 import { parseWorkoutEmail } from './parser.ts'
 
-/** A parsed session paired with the message-id it came from, ready to summarise. */
+/** A parsed session paired with the message it came from, ready to summarise or commit. */
 export interface IngestItem {
-    messageId: string
+    /** The email's Message-ID, or null when the header is absent (stored as source_msg). */
+    messageId: string | null
+    uid: number
     session: ParsedSession
 }
+
+/**
+ * Outcome of a commit attempt. `committed: false` means the batch had at least
+ * one email with warnings, so nothing was written or archived (all-or-nothing,
+ * see ticket 07) — the caller shows the warnings and the user fixes and resends.
+ */
+export type CommitResult =
+    | { committed: true; count: number }
+    | { committed: false; items: IngestItem[] }
 
 /**
  * Render one set as `weight x reps`, or just the bare weight when it is a single
@@ -57,8 +70,42 @@ export function formatSession(session: ParsedSession): string {
  */
 export async function ingestDryRun(client: ImapClient): Promise<IngestItem[]> {
     const messages = await listMessages(client)
-    return messages.map(message => ({
-        messageId: message.messageId,
+    return messages.map(toItem)
+}
+
+/** Parse one fetched message into an ingest item. */
+function toItem(message: FetchedMessage): IngestItem {
+    return {
+        // extractMessage yields '' when the Message-ID header is absent; store null
+        // as the honest "no source" value for the nullable source_msg column.
+        messageId: message.messageId === '' ? null : message.messageId,
+        uid: message.uid,
         session: parseWorkoutEmail(message.body, message.sentDate),
-    }))
+    }
+}
+
+/**
+ * Commit the inbox all-or-nothing (ticket 07 policy). Fetches and parses every
+ * message; if ANY has parser warnings, nothing is written or archived and the
+ * result reports the items so the caller can show the warnings. Otherwise each
+ * session is saved to the database and then its source email is archived+labelled.
+ *
+ * Ordering is deliberate: a session is written before its email is archived, so
+ * a crash between the two re-processes that one email next run (an accepted
+ * duplicate risk at this volume) rather than losing it.
+ */
+export async function ingestCommit(client: ImapClient, db: Database): Promise<CommitResult> {
+    const messages = await listMessages(client)
+    const items = messages.map(toItem)
+
+    const hasWarnings = items.some(item => item.session.warnings.length > 0)
+    if (hasWarnings) {
+        return { committed: false, items }
+    }
+
+    for (const item of items) {
+        saveSession(db, item.session, item.messageId)
+        await markIngested(client, item.uid)
+    }
+    return { committed: true, count: items.length }
 }

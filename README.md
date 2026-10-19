@@ -2,14 +2,18 @@
 
 A personal, terminal-first workout tracker. Log a workout by emailing it to a dedicated account, then `ingest` it into SQLite from the CLI with a dry-run review.
 
+```bash
+bun run src/cli.ts ingest            # dry run
+bun run src/cli.ts ingest --commit   # save in DB
+```
+
 ## Email format
 
-Send a plain-text email (subject ignored) with one exercise per line, each set written as `weightxreps`:
+Send a plain-text email (subject ignored) with one exercise per line, each set written as `(weight)x(reps)`:
 
-```
+```email
 week: 3
 
-Bench Press: 135x5, 135x5, 145x3
 BB Incline Press: 120x15, 130x12, 140x10
 Leg Press: 220x15, 220x15, 235x13, 235x13, 235x13
 Plank: 60, 50, 40

@@ -1,23 +1,29 @@
 import { describe, expect, test } from 'bun:test'
+import { initSchema, openDatabase } from './db.ts'
 import type { FetchedMessage, ImapClient } from './imap.ts'
-import { formatSession, ingestDryRun } from './ingest.ts'
+import { formatSession, ingestCommit, ingestDryRun } from './ingest.ts'
 import type { ParsedSession } from './parser.ts'
 
-/** In-memory IMAP fake that records whether archiving was ever requested. */
-function fakeClient(inbox: FetchedMessage[]): ImapClient & { archiveCalls: number } {
-    let archiveCalls = 0
+/** In-memory IMAP fake that records which message UIDs were archived. */
+function fakeClient(inbox: FetchedMessage[]): ImapClient & { archivedUids: number[] } {
+    const archivedUids: number[] = []
     return {
-        get archiveCalls() {
-            return archiveCalls
-        },
+        archivedUids,
         connect: () => Promise.resolve(),
         logout: () => Promise.resolve(),
         fetchInbox: () => Promise.resolve(inbox),
-        archiveAndLabel: () => {
-            archiveCalls += 1
+        archiveAndLabel: (uid: number) => {
+            archivedUids.push(uid)
             return Promise.resolve()
         },
     }
+}
+
+/** A fresh in-memory database with the schema applied. */
+function freshDb() {
+    const db = openDatabase(':memory:')
+    initSchema(db)
+    return db
 }
 
 function message(
@@ -183,11 +189,98 @@ describe('ingestDryRun', () => {
 
         await ingestDryRun(client)
 
-        expect(client.archiveCalls).toBe(0)
+        expect(client.archivedUids).toEqual([])
     })
 
     test('returns an empty list when the inbox is empty', async () => {
         const client = fakeClient([])
         expect(await ingestDryRun(client)).toEqual([])
+    })
+})
+
+describe('ingestCommit', () => {
+    test('refuses the whole batch when any email has warnings (writes/archives nothing)', async () => {
+        const db = freshDb()
+        const client = fakeClient([
+            message(1, 'Bench Press: 135x5', new Date('2026-10-10T18:00:00Z')),
+            // malformed: missing reps -> parser warning
+            message(2, 'Squat: 225x', new Date('2026-10-11T18:00:00Z')),
+        ])
+
+        const result = await ingestCommit(client, db)
+
+        expect(result.committed).toBe(false)
+        const sessionCount = db.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }
+        expect(sessionCount.n).toBe(0)
+        expect(client.archivedUids).toEqual([])
+        db.close()
+    })
+
+    test('commits and archives every email when the batch is fully clean', async () => {
+        const db = freshDb()
+        const client = fakeClient([
+            message(1, 'Bench Press: 135x5, 145x3', new Date('2026-10-10T18:00:00Z')),
+            message(2, 'Squat: 225x5', new Date('2026-10-11T18:00:00Z')),
+        ])
+
+        const result = await ingestCommit(client, db)
+
+        expect(result).toEqual({ committed: true, count: 2 })
+
+        const sessions = db.query('SELECT date, source_msg FROM sessions ORDER BY date').all() as {
+            date: string
+            source_msg: string | null
+        }[]
+        expect(sessions).toEqual([
+            { date: '2026-10-10', source_msg: '<1@mail>' },
+            { date: '2026-10-11', source_msg: '<2@mail>' },
+        ])
+
+        // every email archived, addressed by uid
+        expect(client.archivedUids.sort()).toEqual([1, 2])
+        db.close()
+    })
+
+    test('stores source_msg as null when the email has no Message-ID', async () => {
+        const db = freshDb()
+        const client = fakeClient([
+            // empty messageId stands in for an absent Message-ID header
+            message(1, 'Bench Press: 135x5', new Date('2026-10-10T18:00:00Z'), ''),
+        ])
+
+        const result = await ingestCommit(client, db)
+
+        expect(result).toEqual({ committed: true, count: 1 })
+        const row = db.query('SELECT source_msg FROM sessions').get() as {
+            source_msg: string | null
+        }
+        expect(row.source_msg).toBeNull()
+        db.close()
+    })
+
+    test('an empty inbox commits nothing and succeeds', async () => {
+        const db = freshDb()
+        const client = fakeClient([])
+
+        const result = await ingestCommit(client, db)
+
+        expect(result).toEqual({ committed: true, count: 0 })
+        expect(client.archivedUids).toEqual([])
+        db.close()
+    })
+
+    test('writes the session before archiving so a session is durable if archive fails', async () => {
+        const db = freshDb()
+        const client = fakeClient([
+            message(1, 'Bench Press: 135x5', new Date('2026-10-10T18:00:00Z')),
+        ])
+        // make archiving blow up; the session must already be written
+        client.archiveAndLabel = () => Promise.reject(new Error('archive failed'))
+
+        await expect(ingestCommit(client, db)).rejects.toThrow('archive failed')
+
+        const sessionCount = db.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }
+        expect(sessionCount.n).toBe(1)
+        db.close()
     })
 })
