@@ -14,7 +14,13 @@ This is a Bun + TypeScript project. Biome handles lint/format and is pinned in `
   - `bun test` — the test suite
 - Never run Biome via `bunx biome` or a global `biome`: those can resolve a different version than the one pinned here. Always go through `bun run`.
 - Before considering work done, `bun test`, `bun run typecheck`, and `bun run check` must all pass with zero errors and zero Biome warnings.
-- The CLI entrypoint is `src/cli.ts`. In this environment the shell flags any command containing the word `start` as a dev server, so run it as `bun run src/cli.ts`, not `bun start`.
+- The CLI entrypoint is `src/cli.ts`. Run it as `bun run src/cli.ts`, never `bun start`: the shell here flags any command containing the word `start` as a dev server and refuses to run it.
+
+## Version control
+
+This repo uses [jujutsu](https://github.com/jj-vcs/jj) (`jj`) over a git backend.
+
+- For a multi-paragraph commit message, pass repeated `-m` flags (one per paragraph), not a single `-m` with embedded newlines — embedded newlines break shell quoting here.
 
 ## Agent skills
 
