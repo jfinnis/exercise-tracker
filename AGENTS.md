@@ -12,8 +12,9 @@ This is a Bun + TypeScript project. Biome handles lint/format and is pinned in `
   - `bun run lint` — Biome lint
   - `bun run typecheck` — `tsc --noEmit`
   - `bun test` — the test suite
+  - `bun run verify` — all three of the above in one go (the done-check)
 - Never run Biome via `bunx biome` or a global `biome`: those can resolve a different version than the one pinned here. Always go through `bun run`.
-- Before considering work done, `bun test`, `bun run typecheck`, and `bun run check` must all pass with zero errors and zero Biome warnings.
+- Before considering work done, run `bun run verify` (Biome check + `tsc --noEmit` + the test suite). It must pass with zero errors and zero Biome warnings.
 - The CLI entrypoint is `src/cli.ts`. Run it as `bun run src/cli.ts`, never `bun start`: the shell here flags any command containing the word `start` as a dev server and refuses to run it.
 
 ## Version control
