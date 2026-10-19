@@ -16,7 +16,7 @@ This is a Bun + TypeScript project. Biome handles lint/format and is pinned in `
 - Never run Biome via `bunx biome` or a global `biome`: those can resolve a different version than the one pinned here. Always go through `bun run`.
 - Before considering work done, run `bun run verify` (Biome check + `tsc --noEmit` + the test suite). It must pass with zero errors and zero Biome warnings.
 - The CLI entrypoint is `src/cli.ts`. Run it as `bun run src/cli.ts`, never `bun start`: the shell here flags any command containing the word `start` as a dev server and refuses to run it.
-- Commands that use the IMAP client (`ingest`, `scripts/imap-check.ts`) may report `exit -1` with no output on connection teardown **even when they fully succeeded**. Do not conclude the command failed, and above all do not re-run `ingest --commit` on the strength of that exit code — a re-run can double-write sessions. Confirm actual state instead (DB row count, inbox contents). This is a stopgap; the real fix is making commit idempotent (see `.scratch/email-capture/issues/08-idempotent-commit.md`).
+- Commands that use the IMAP client (`ingest`, `scripts/imap-check.ts`) may report `exit -1` with no output on connection teardown **even when they fully succeeded**, so don't conclude the command failed from that exit code alone — confirm actual state (DB row count, inbox contents). Re-running `ingest --commit` is safe: it is idempotent (dedups on the email message-id, see ADR-0004 and `.scratch/email-capture/issues/08-idempotent-commit.md`), so a re-run after an ambiguous exit skips already-written sessions and just finishes draining the inbox.
 
 ## Version control
 

@@ -29,6 +29,12 @@ export function initSchema(db: Database): void {
         )
     `)
 
+    // A session's source_msg (the email Message-ID) is unique: committing the same
+    // email twice is rejected, making ingest --commit idempotent (ticket 08).
+    // SQLite allows multiple NULLs in a UNIQUE index, so null-id sessions (e.g. the
+    // historical backfill used synthetic ids, but any null stays unconstrained) are fine.
+    db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_source_msg ON sessions (source_msg)')
+
     db.run(`
         CREATE TABLE IF NOT EXISTS exercises (
             id       INTEGER PRIMARY KEY,
@@ -57,6 +63,19 @@ export function initSchema(db: Database): void {
             duration_s  INTEGER
         )
     `)
+}
+
+/**
+ * Whether a session with this source message-id has already been committed. Used
+ * to make `ingest --commit` idempotent (ticket 08). A null id is never considered
+ * already-present (null emails cannot be deduped and are always committed as new).
+ */
+export function sessionExistsForMessage(db: Database, sourceMsg: string | null): boolean {
+    if (sourceMsg === null) return false
+    const row = db
+        .query('SELECT 1 FROM sessions WHERE source_msg = ?1 LIMIT 1')
+        .get(sourceMsg) as unknown
+    return row !== null
 }
 
 /**

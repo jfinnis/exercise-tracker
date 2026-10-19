@@ -8,3 +8,7 @@ This avoids an always-on daemon, keeps the human in control, and makes mis-parse
 
 - **An always-on daemon that ingests automatically**: rejected — more moving parts, no review step, and no benefit for a solo pull-based workflow.
 - **Track processed message-ids in a dedup table instead of archiving**: rejected — the mailbox-as-queue needs no extra state, and an empty inbox is self-evidently "all imported."
+
+## Amendment (ticket 08): message-id state as a crash-safety backstop
+
+The original decision above kept archiving as the *only* record of what was processed. Ticket 08 later added one piece of message-id state anyway — the `source_msg` column already stored per session, now made `UNIQUE` and checked before each write — so that `ingest --commit` is **idempotent**. This does not reintroduce a separate dedup table (the rejected option above); the mailbox is still the queue. It is a backstop for the gap the original design accepted: commit writes a session then archives its email, so a crash — or the misleading `exit -1` the IMAP teardown can report — between the two would otherwise let a re-run double-write. With the `source_msg` check, a re-run skips the already-written session and simply finishes archiving. The "no extra state" rationale holds for the queue; the small amount of state we do keep buys crash-safety.

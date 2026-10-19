@@ -283,4 +283,72 @@ describe('ingestCommit', () => {
         expect(sessionCount.n).toBe(1)
         db.close()
     })
+
+    test('re-running a clean commit is a no-op on the DB (idempotent)', async () => {
+        const db = freshDb()
+        const makeClient = () =>
+            fakeClient([
+                message(1, 'Bench Press: 135x5', new Date('2026-10-10T18:00:00Z')),
+                message(2, 'Squat: 225x5', new Date('2026-10-11T18:00:00Z')),
+            ])
+
+        const first = await ingestCommit(makeClient(), db)
+        expect(first).toEqual({ committed: true, count: 2 })
+
+        // Same two emails arrive again (e.g. a re-run after an ambiguous exit code).
+        const secondClient = makeClient()
+        const second = await ingestCommit(secondClient, db)
+
+        // Nothing new written, no duplicates, but the emails are still archived (drained).
+        expect(second).toEqual({ committed: true, count: 0 })
+        const count = db.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }
+        expect(count.n).toBe(2)
+        const dupes = db
+            .query(
+                'SELECT source_msg, COUNT(*) AS n FROM sessions GROUP BY source_msg HAVING n > 1'
+            )
+            .all()
+        expect(dupes).toEqual([])
+        expect(secondClient.archivedUids.sort()).toEqual([1, 2])
+        db.close()
+    })
+
+    test('a mixed re-run commits only the new emails', async () => {
+        const db = freshDb()
+        // first email already committed on a prior run
+        await ingestCommit(
+            fakeClient([message(1, 'Bench Press: 135x5', new Date('2026-10-10T18:00:00Z'))]),
+            db
+        )
+
+        // now both the old one and a new one are in the inbox
+        const client = fakeClient([
+            message(1, 'Bench Press: 135x5', new Date('2026-10-10T18:00:00Z')),
+            message(2, 'Squat: 225x5', new Date('2026-10-11T18:00:00Z')),
+        ])
+        const result = await ingestCommit(client, db)
+
+        expect(result).toEqual({ committed: true, count: 1 })
+        const count = db.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }
+        expect(count.n).toBe(2)
+        // both emails archived regardless of whether they were new
+        expect(client.archivedUids.sort()).toEqual([1, 2])
+        db.close()
+    })
+
+    test('null-id emails are always committed as new (cannot be deduped by id)', async () => {
+        const db = freshDb()
+        // two distinct emails, both lacking a Message-ID header
+        const client = fakeClient([
+            message(1, 'Bench Press: 135x5', new Date('2026-10-10T18:00:00Z'), ''),
+            message(2, 'Squat: 225x5', new Date('2026-10-11T18:00:00Z'), ''),
+        ])
+
+        const result = await ingestCommit(client, db)
+
+        expect(result).toEqual({ committed: true, count: 2 })
+        const count = db.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }
+        expect(count.n).toBe(2)
+        db.close()
+    })
 })

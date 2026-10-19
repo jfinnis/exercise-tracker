@@ -144,6 +144,31 @@ describe('openDatabase — foreign keys', () => {
     })
 })
 
+describe('initSchema — source_msg uniqueness', () => {
+    test('rejects a second session with the same non-null source_msg', () => {
+        const db = freshDb()
+        db.query('INSERT INTO sessions (date, source_msg) VALUES (?1, ?2)').run(
+            '2026-10-10',
+            '<a@m>'
+        )
+        expect(() =>
+            db
+                .query('INSERT INTO sessions (date, source_msg) VALUES (?1, ?2)')
+                .run('2026-10-11', '<a@m>')
+        ).toThrow()
+        db.close()
+    })
+
+    test('allows multiple sessions with a null source_msg', () => {
+        const db = freshDb()
+        db.query('INSERT INTO sessions (date, source_msg) VALUES (?1, NULL)').run('2026-10-10')
+        db.query('INSERT INTO sessions (date, source_msg) VALUES (?1, NULL)').run('2026-10-11')
+        const count = db.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }
+        expect(count.n).toBe(2)
+        db.close()
+    })
+})
+
 function parsedSession(overrides: Partial<ParsedSession> = {}): ParsedSession {
     return {
         date: '2024-09-06',

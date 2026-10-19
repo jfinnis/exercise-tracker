@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite'
-import { saveSession } from './db.ts'
+import { saveSession, sessionExistsForMessage } from './db.ts'
 import type { FetchedMessage, ImapClient } from './imap.ts'
 import { listMessages, markIngested } from './imap.ts'
 import type { ParsedSession } from './parser.ts'
@@ -91,8 +91,11 @@ function toItem(message: FetchedMessage): IngestItem {
  * session is saved to the database and then its source email is archived+labelled.
  *
  * Ordering is deliberate: a session is written before its email is archived, so
- * a crash between the two re-processes that one email next run (an accepted
- * duplicate risk at this volume) rather than losing it.
+ * a crash between the two re-processes that one email next run. That re-run is
+ * safe because commit is idempotent: a session whose source message-id is already
+ * in the database is skipped (not re-written) but still archived, so re-running
+ * drains the inbox without creating duplicates (ticket 08). `count` reports only
+ * the newly-written sessions.
  */
 export async function ingestCommit(client: ImapClient, db: Database): Promise<CommitResult> {
     const messages = await listMessages(client)
@@ -103,9 +106,14 @@ export async function ingestCommit(client: ImapClient, db: Database): Promise<Co
         return { committed: false, items }
     }
 
+    let count = 0
     for (const item of items) {
-        saveSession(db, item.session, item.messageId)
+        if (!sessionExistsForMessage(db, item.messageId)) {
+            saveSession(db, item.session, item.messageId)
+            count += 1
+        }
+        // Archive regardless, so an already-committed email still drains from the inbox.
         await markIngested(client, item.uid)
     }
-    return { committed: true, count: items.length }
+    return { committed: true, count }
 }
