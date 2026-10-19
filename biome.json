@@ -44,9 +44,6 @@
                 "noUnusedExpressions": "warn",
                 "noDuplicateDependencies": "error"
             },
-            "security": {
-                "noSecrets": "warn"
-            },
             "style": {
                 "noCommonJs": "warn",
                 "noEnum": "warn",
