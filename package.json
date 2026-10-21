@@ -10,6 +10,7 @@
     "scripts": {
         "start": "bun run src/cli.ts",
         "ingest": "bun run src/cli.ts ingest",
+        "lookup": "bun run src/lookup",
         "test": "bun test",
         "typecheck": "tsc --noEmit",
         "check": "biome check .",
