@@ -112,11 +112,11 @@ describe('lookupSets', () => {
         db.close()
     })
 
-    test('matches jogs and formats distance and duration', () => {
+    test('matches jogs and formats distance, duration, and speed', () => {
         const db = jogged()
         expect(lookupSets(db, 'jog')).toEqual([
-            '2026-10-15  Jog  3.1m 27:44',
-            '2026-10-20  Jog  1.5m 12:30, 2m 16:40',
+            '2026-10-15  Jog  3.1m 27:44 (6.7mph)',
+            '2026-10-20  Jog  1.5m 12:30 (7.2mph), 2m 16:40 (7.2mph)',
         ])
         db.close()
     })
@@ -124,8 +124,8 @@ describe('lookupSets', () => {
     test('the plural jogs matches too', () => {
         const db = jogged()
         expect(lookupSets(db, 'jogs')).toEqual([
-            '2026-10-15  Jog  3.1m 27:44',
-            '2026-10-20  Jog  1.5m 12:30, 2m 16:40',
+            '2026-10-15  Jog  3.1m 27:44 (6.7mph)',
+            '2026-10-20  Jog  1.5m 12:30 (7.2mph), 2m 16:40 (7.2mph)',
         ])
         db.close()
     })
@@ -136,12 +136,33 @@ describe('lookupSets', () => {
         db.close()
     })
 
+    test('only shows speed when a jog has both distance and positive duration', () => {
+        const db = freshDb()
+        saveSession(
+            db,
+            session(
+                '2026-10-25',
+                [],
+                [
+                    { distanceMi: null, durationS: 1500 },
+                    { distanceMi: 2, durationS: 0 },
+                    { distanceMi: 2, durationS: 1800 },
+                ]
+            ),
+            null
+        )
+        expect(lookupSets(db, 'jog')).toEqual([
+            '2026-10-25  Jog  25:00, 2m 0:00, 2m 30:00 (4.0mph)',
+        ])
+        db.close()
+    })
+
     test('jogs interleave with exercises, alphabetical within a date', () => {
         const db = jogged()
         expect(lookupSets(db, 'o')).toEqual([
-            '2026-10-15  Jog  3.1m 27:44',
+            '2026-10-15  Jog  3.1m 27:44 (6.7mph)',
             '2026-10-15  Overhead Press  100x8',
-            '2026-10-20  Jog  1.5m 12:30, 2m 16:40',
+            '2026-10-20  Jog  1.5m 12:30 (7.2mph), 2m 16:40 (7.2mph)',
             '2026-10-20  Row  60x12',
         ])
         db.close()

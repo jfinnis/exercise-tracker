@@ -43,12 +43,16 @@ function setLabel(weight: number | null, isBodyweight: number, reps: number): st
 }
 
 /**
- * Format one jog for display, reading like `3.1m 27:44`. Without a recorded
- * distance just the duration is shown.
+ * Format one jog for display, reading like `3.1m 27:44 (6.7mph)`. Without a
+ * recorded distance just the duration is shown; speed is computed only when
+ * both a distance and a positive duration exist (otherwise division is moot).
  */
 function jogLabel(distanceMi: number | null, durationS: number): string {
     const time = `${Math.floor(durationS / 60)}:${String(durationS % 60).padStart(2, '0')}`
-    return distanceMi === null ? time : `${distanceMi}m ${time}`
+    const base = distanceMi === null ? time : `${distanceMi}m ${time}`
+    if (distanceMi === null || durationS === 0) return base
+    const mph = distanceMi / (durationS / 3600)
+    return `${base} (${mph.toFixed(1)}mph)`
 }
 
 /** Whether the tokens fuzzy-match a name: any token contains, or is contained in, the name. */
