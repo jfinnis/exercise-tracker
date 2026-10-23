@@ -39,6 +39,7 @@ function session(overrides: Partial<ParsedSession> = {}): ParsedSession {
     return {
         date: '2026-10-10',
         week: null,
+        routine: null,
         note: null,
         exercises: [],
         jogs: [],

@@ -23,7 +23,7 @@ function session(
     exercises: ParsedSession['exercises'],
     jogs: ParsedJog[] = []
 ): ParsedSession {
-    return { date, week: null, note: null, exercises, jogs, warnings: [] }
+    return { date, week: null, routine: null, note: null, exercises, jogs, warnings: [] }
 }
 
 function seeded() {

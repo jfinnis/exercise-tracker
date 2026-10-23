@@ -36,8 +36,10 @@ function formatSet(set: ParsedSession['exercises'][number]['sets'][number]): str
 export function formatSession(session: ParsedSession): string {
     const lines: string[] = []
 
-    const weekPart = session.week === null ? '' : `  (week ${session.week})`
-    lines.push(`${session.date}${weekPart}`)
+    const context: string[] = []
+    if (session.week !== null) context.push(`week ${session.week}`)
+    if (session.routine !== null) context.push(`routine ${session.routine}`)
+    lines.push(`${session.date}${context.length > 0 ? `  (${context.join(', ')})` : ''}`)
     if (session.note) lines.push(`  note: ${session.note}`)
 
     for (const exercise of session.exercises) {

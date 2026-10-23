@@ -45,9 +45,17 @@ describe('initSchema — sessions columns', () => {
     test('has id, date, week, note, source_msg with the right nullability', () => {
         const db = freshDb()
         const cols = columns(db, 'sessions')
-        expect([...cols.keys()].sort()).toEqual(['date', 'id', 'note', 'source_msg', 'week'])
+        expect([...cols.keys()].sort()).toEqual([
+            'date',
+            'id',
+            'note',
+            'routine',
+            'source_msg',
+            'week',
+        ])
         expect(cols.get('date')?.notnull).toBe(1)
         expect(cols.get('week')?.notnull).toBe(0)
+        expect(cols.get('routine')?.notnull).toBe(0)
         expect(cols.get('note')?.notnull).toBe(0)
         expect(cols.get('source_msg')?.notnull).toBe(0)
         db.close()
@@ -173,6 +181,7 @@ function parsedSession(overrides: Partial<ParsedSession> = {}): ParsedSession {
     return {
         date: '2024-09-06',
         week: 1,
+        routine: null,
         note: null,
         exercises: [],
         jogs: [],
@@ -180,6 +189,32 @@ function parsedSession(overrides: Partial<ParsedSession> = {}): ParsedSession {
         ...overrides,
     }
 }
+
+describe('initSchema — routine column migration (ADR-0008)', () => {
+    test('a pre-routine schema database gains the nullable column on init, data intact', () => {
+        const db = openDatabase(':memory:')
+        db.run(`
+            CREATE TABLE sessions (
+                id         INTEGER PRIMARY KEY,
+                date       TEXT NOT NULL,
+                week       INTEGER,
+                note       TEXT,
+                source_msg TEXT
+            )
+        `)
+        db.run("INSERT INTO sessions (date) VALUES ('2026-10-19')")
+
+        expect(() => initSchema(db)).not.toThrow()
+        expect(columns(db, 'sessions').has('routine')).toBe(true)
+        const row = db.query('SELECT routine FROM sessions WHERE date = ?1').get('2026-10-19') as {
+            routine: string | null
+        }
+        expect(row.routine).toBeNull()
+        // and it is idempotent
+        expect(() => initSchema(db)).not.toThrow()
+        db.close()
+    })
+})
 
 describe('saveSession', () => {
     test('writes a session with exercises, sets, and source message-id', () => {
@@ -201,15 +236,16 @@ describe('saveSession', () => {
         )
 
         const sessions = db
-            .query('SELECT date, week, note, source_msg FROM sessions WHERE id = ?1')
+            .query('SELECT date, week, routine, note, source_msg FROM sessions WHERE id = ?1')
             .all(id) as {
             date: string
             week: number | null
+            routine: string | null
             note: string | null
             source_msg: string | null
         }[]
         expect(sessions).toEqual([
-            { date: '2024-09-06', week: 1, note: null, source_msg: '<msg-1@mail>' },
+            { date: '2024-09-06', week: 1, routine: null, note: null, source_msg: '<msg-1@mail>' },
         ])
         const sets = db
             .query(

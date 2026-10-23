@@ -272,3 +272,56 @@ describe('parseWorkoutEmail — full realistic email', () => {
         expect(result.jogs).toEqual([{ distanceMi: 3.1, durationS: 1680 }])
     })
 })
+
+describe('parseWorkoutEmail — routine label (ADR-0008)', () => {
+    test('a canonical routine name, any case, is stored canonicalized', () => {
+        const result = parseWorkoutEmail('routine: legs a\nBench Press: 135x5', SENT)
+
+        expect(result.routine).toBe('Legs A')
+        expect(result.warnings).toEqual([])
+        expect(firstExercise(result).name).toBe('Bench Press')
+    })
+
+    test('unknown routine names are stored as typed with a soft warning (never guessed)', () => {
+        const result = parseWorkoutEmail('routine: arms a1\nBench Press: 135x5', SENT)
+
+        expect(result.routine).toBe('arms a1')
+        expect(result.warnings).toHaveLength(1)
+        expect(result.warnings[0]).toContain('arms a1')
+        expect(result.warnings[0]).toContain('Arms A')
+    })
+
+    test('no routine line stores null without a warning', () => {
+        const result = parseWorkoutEmail('Bench Press: 135x5', SENT)
+
+        expect(result.routine).toBeNull()
+        expect(result.warnings).toEqual([])
+    })
+
+    test('an empty routine line warns and stores null', () => {
+        const result = parseWorkoutEmail('routine:\nBench Press: 135x5', SENT)
+
+        expect(result.routine).toBeNull()
+        expect(result.warnings).toHaveLength(1)
+        expect(result.warnings[0]).toContain('empty routine')
+    })
+
+    test('a routine label lives alongside date/week headers and exercises', () => {
+        const body = [
+            'date: 2026-10-19',
+            'week: 4',
+            'routine: arms a',
+            '',
+            'DB Row 1A: 95x12, 95x12, 95x12, 95x12',
+            'BB Incline Press: 120x12, 120x12, 120x12, 120x12',
+        ].join('\n')
+
+        const result = parseWorkoutEmail(body, SENT)
+
+        expect(result.date).toBe('2026-10-19')
+        expect(result.week).toBe(4)
+        expect(result.routine).toBe('Arms A')
+        expect(result.warnings).toEqual([])
+        expect(result.exercises).toHaveLength(2)
+    })
+})

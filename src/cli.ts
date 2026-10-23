@@ -1,6 +1,10 @@
+import type { Database } from 'bun:sqlite'
 import { DEFAULT_DB_PATH, initSchema, openDatabase } from './db.ts'
 import { createImapClient, imapConfigFromEnv } from './imap.ts'
 import { formatSession, ingestCommit, ingestDryRun } from './ingest.ts'
+import type { NextResult } from './next.ts'
+import { formatNext, nextWorkout } from './next.ts'
+import { type RoutineName, routineByName } from './program/program.ts'
 import { usage } from './usage.ts'
 
 type ExitCode = 0 | 1
@@ -69,6 +73,75 @@ async function runCommit(): Promise<ExitCode> {
     }
 }
 
+/**
+ * Parse `next`'s flags. `--week` must be an integer 1-6 (it picks a Period);
+ * `--routine` must be one of the Program's six routine names (case-insensitive).
+ * Returns the flags as the user typed them — pairing validation lives in
+ * `runNext`, so `--routine legs a --week 5` and flags in either order parse.
+ */
+function parseNextArgs(args: string[]): {
+    week?: 1 | 2 | 3 | 4 | 5 | 6
+    routine?: RoutineName
+    error?: string
+} {
+    let week: 1 | 2 | 3 | 4 | 5 | 6 | undefined
+    let routine: RoutineName | undefined
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i]
+        if (arg === '--week') {
+            const raw = args[i + 1]
+            i += 1
+            const value = Number(raw)
+            if (!Number.isInteger(value) || value < 1 || value > 6) {
+                return { error: `--week must be an integer 1-6, got: ${String(raw)}` }
+            }
+            week = value as 1 | 2 | 3 | 4 | 5 | 6
+            continue
+        }
+        if (arg === '--routine') {
+            const raw = args[i + 1]
+            i += 1
+            const name = routineByName(raw ?? '')
+            if (name === null) {
+                return {
+                    error: `--routine must be one of Arms A, Arms B, Legs A, Arms C, Arms D, Legs B, got: ${String(raw)}`,
+                }
+            }
+            routine = name
+            continue
+        }
+        return { error: `unknown option for next: ${String(arg)}` }
+    }
+    return { week, routine }
+}
+
+/**
+ * `next` (ADR-0008): read-only position assessment. Opens the database first so
+ * the routine column exists even on pre-ADR-0008 databases (the migration in
+ * initSchema); writes nothing, reads only the sessions table.
+ */
+function emit(result: NextResult): ExitCode {
+    process.stdout.write(`${formatNext(result)}\n`)
+    return result.kind === 'stored-unknown' ? 1 : 0
+}
+
+export function runNext(db: Database, args: string[]): ExitCode {
+    const parsed = parseNextArgs(args)
+    if (parsed.error !== undefined) {
+        process.stderr.write(`next: ${parsed.error}\n`)
+        return 1
+    }
+
+    if (parsed.routine === undefined) {
+        return emit(nextWorkout(db, { week: parsed.week }))
+    }
+    if (parsed.week === undefined) {
+        process.stderr.write('next: --routine requires --week 1-6\n')
+        return 1
+    }
+    return emit(nextWorkout(db, { routine: parsed.routine, week: parsed.week }))
+}
+
 /** Route `ingest` to dry-run (default) or commit (`--commit`). */
 async function runIngest(argv: string[]): Promise<ExitCode> {
     return argv.includes('--commit') ? await runCommit() : await runDryRun()
@@ -93,6 +166,16 @@ export async function run(argv: string[]): Promise<ExitCode> {
                 process.stderr.write(`ingest failed: ${message}\n`)
                 return 1
             }
+
+        case 'next': {
+            const db = openDatabase(DEFAULT_DB_PATH)
+            initSchema(db)
+            try {
+                return runNext(db, argv.slice(1))
+            } finally {
+                db.close()
+            }
+        }
 
         default:
             process.stderr.write(`Unknown command: ${command}\n\n`)

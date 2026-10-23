@@ -28,6 +28,18 @@ _Avoid_: Run, cardio, activity.
 The position (an integer, 1–6 expected) within the repeating training cycle, recorded per session via an optional `week:` line. It exists so progress analysis can account for lower numbers in high-volume weeks being a function of the training structure, not reduced strength.
 _Avoid_: Phase, cycle, block.
 
+**Program**:
+The workout plan the tracker is built around: an indefinitely repeating 14-day cycle of six Routines plus one rest day, across labeled weeks 1–6. Lives as typed data in the repo, transcribed from the training book; never stored in the database (see ADR-0009).
+_Avoid_: Plan, book, workout type.
+
+**Routine**:
+One planned workout day inside the Program: an ordered list of superset groups (exercises, sets, reps, respective rests) whose volume follows the current Period, named per session via an optional `routine:` label. Six per cycle — Arms A, Arms B, Legs A, Arms C, Arms D, Legs B — with the book's A1/B1/A2/B2 labels kept as annotations only.
+_Avoid_: Workout type, workout, day template.
+
+**Period**:
+A two-week span of the Program carrying one volume prescription: Period A (weeks 1–2), Period B (weeks 3–4), Period C (weeks 5–6). Exercise names never change across Periods; only sets, reps, and rest change.
+_Avoid_: Cycle, block, phase, stage.
+
 **Ingest**:
 The deliberate CLI step, run later at the laptop, that reads unprocessed capture emails, parses them, and (on `--commit`) writes sessions to the database. Dry-run by default. Capture (sending) and ingest (parsing) are separate acts in time and place.
 _Avoid_: Import, sync, process.

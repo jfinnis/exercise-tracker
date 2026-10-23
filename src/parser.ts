@@ -1,3 +1,5 @@
+import { routineByName } from './program/program.ts'
+
 export interface ParsedSet {
     position: number
     weight: number | null
@@ -18,6 +20,7 @@ export interface ParsedJog {
 export interface ParsedSession {
     date: string
     week: number | null
+    routine: string | null
     note: string | null
     exercises: ParsedExercise[]
     jogs: ParsedJog[]
@@ -31,6 +34,7 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
 
     let date = isoDate(sentDate)
     let week: number | null = null
+    let routine: string | null = null
 
     for (const rawLine of body.split('\n')) {
         const line = rawLine.trim()
@@ -62,6 +66,26 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
                 if (week < 1 || week > 6) {
                     warnings.push(`week ${week} is outside the expected range 1-6`)
                 }
+            }
+            continue
+        }
+
+        if (name.toLowerCase() === 'routine') {
+            if (rest === '') {
+                warnings.push('empty routine line; ignoring it')
+                continue
+            }
+            const canonical = routineByName(rest)
+            if (canonical === null) {
+                // Typed capture (ADR-0008): keep what the email said, softly warn
+                // that it is not a Program routine — same pattern as a week
+                // outside 1-6 (ADR-0007). Never guess at a mapping.
+                warnings.push(
+                    `routine "${rest}" is not one of the Program's routines (Arms A, Arms B, Legs A, Arms C, Arms D, Legs B)`
+                )
+                routine = rest
+            } else {
+                routine = canonical
             }
             continue
         }
@@ -109,6 +133,7 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
     return {
         date,
         week,
+        routine,
         note: null,
         exercises,
         jogs,

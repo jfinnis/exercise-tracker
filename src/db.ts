@@ -24,6 +24,7 @@ export function initSchema(db: Database): void {
             id         INTEGER PRIMARY KEY,
             date       TEXT NOT NULL,
             week       INTEGER,
+            routine    TEXT,
             note       TEXT,
             source_msg TEXT
         )
@@ -34,6 +35,14 @@ export function initSchema(db: Database): void {
     // SQLite allows multiple NULLs in a UNIQUE index, so null-id sessions (e.g. the
     // historical backfill used synthetic ids, but any null stays unconstrained) are fine.
     db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_source_msg ON sessions (source_msg)')
+
+    // ADR-0008: sessions can carry a typed routine label. Pre-existing databases
+    // were created before the column existed, so add it (additive, no other
+    // migration); initSchema stays idempotent.
+    const sessionColumns = db.query('PRAGMA table_info(sessions)').all() as { name: string }[]
+    if (!sessionColumns.map(column => column.name).includes('routine')) {
+        db.run('ALTER TABLE sessions ADD COLUMN routine TEXT')
+    }
 
     db.run(`
         CREATE TABLE IF NOT EXISTS exercises (
@@ -90,8 +99,10 @@ export function saveSession(
 ): number {
     const write = db.transaction(() => {
         const sessionResult = db
-            .query('INSERT INTO sessions (date, week, note, source_msg) VALUES (?1, ?2, ?3, ?4)')
-            .run(session.date, session.week, session.note, sourceMsg)
+            .query(
+                'INSERT INTO sessions (date, week, routine, note, source_msg) VALUES (?1, ?2, ?3, ?4, ?5)'
+            )
+            .run(session.date, session.week, session.routine, session.note, sourceMsg)
         const sessionId = Number(sessionResult.lastInsertRowid)
 
         for (const exercise of session.exercises) {
