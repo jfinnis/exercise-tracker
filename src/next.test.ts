@@ -50,7 +50,7 @@ describe('nextWorkout — the validation anchor', () => {
         const text = formatNext(result)
         expect(text).toContain('Week 4 · Period B · next: Legs A')
         expect(text).toContain('assumed from last: 2026-10-20 Arms B (week 4)')
-        expect(text).toContain('Legs A (book: Legs A1)')
+        expect(text.split('\n')).toContain('Legs A')
         expect(text).toContain('4x12')
         expect(text).toContain('no rest between exercises, rest 60s between rounds')
         db.close()
@@ -185,7 +185,7 @@ describe('nextWorkout — overrides', () => {
         expect(result.origin).toBe('forced')
 
         const text = formatNext(result)
-        expect(text).toContain('Legs A (book: Legs A1)')
+        expect(text.split('\n')).toContain('Legs A')
         expect(text).toContain('5x10')
         expect(text).toContain('Block 1 — 4 exercises — 5x10')
         expect(text).toContain('Block 2 — 4 exercises — 5x10')

@@ -33,7 +33,7 @@ The workout plan the tracker is built around: an indefinitely repeating 14-day c
 _Avoid_: Plan, book, workout type.
 
 **Routine**:
-One planned workout day inside the Program: an ordered list of superset groups (exercises, sets, reps, respective rests) whose volume follows the current Period, named per session via an optional `routine:` label. Six per cycle — Arms A, Arms B, Legs A, Arms C, Arms D, Legs B — with the book's A1/B1/A2/B2 labels kept as annotations only.
+One planned workout day inside the Program: an ordered list of superset groups (exercises, sets, reps, respective rests) whose volume follows the current Period, named per session via an optional `routine:` label. Six per cycle — Arms A, Arms B, Legs A, Arms C, Arms D, Legs B.
 _Avoid_: Workout type, workout, day template.
 
 **Period**:

@@ -9,10 +9,9 @@
  * rounds. All rests are seconds; 0 means back-to-back.
  *
  * Routine names are the canonical flat names from GLOSSARY.md — capture emails
- * label sessions with exactly these (case-insensitive per ADR-0008). Book labels
- * (A1/B1/…) are annotations only. Exercise names are exact per ADR-0006, so
- * they match the DB catalog verbatim: DB Upright Row, Pushup, DB Lying Leg
- * Curl, …
+ * label sessions with exactly these (case-insensitive per ADR-0008). Exercise
+ * names are exact per ADR-0006, so they match the DB catalog verbatim: DB
+ * Upright Row, Pushup, DB Lying Leg Curl, …
  */
 
 export type Period = 'A' | 'B' | 'C'
@@ -33,8 +32,6 @@ export interface SupersetGroup {
 export interface Routine {
     /** Canonical name (ROUTINE_ROTATION + capture labels + sessions.routine). */
     name: string
-    /** The book's label, annotation only. */
-    bookLabel: string
     /** Prescription per Period, as ordered superset groups. */
     periodGroups: Record<Period, SupersetGroup[]>
 }
@@ -112,7 +109,6 @@ function prescription(pairs: [string, string][]): Record<Period, SupersetGroup[]
 export const PROGRAM: Routine[] = [
     {
         name: 'Arms A',
-        bookLabel: 'Arms A1',
         periodGroups: prescription([
             ['DB Row 1A', 'BB Incline Press'],
             ['DB Pullover', 'Pushup'],
@@ -122,7 +118,6 @@ export const PROGRAM: Routine[] = [
     },
     {
         name: 'Arms B',
-        bookLabel: 'Arms B1',
         periodGroups: prescription([
             ['Cable Curl', 'DB Lying Ext'],
             ['Conc Curl', 'Tricep Kickback'],
@@ -132,7 +127,6 @@ export const PROGRAM: Routine[] = [
     },
     {
         name: 'Legs A',
-        bookLabel: 'Legs A1',
         periodGroups: prescription([
             ['BB Squat', 'DB Lying Leg Curl'],
             ['DB Lunge', 'RDL'],
@@ -142,7 +136,6 @@ export const PROGRAM: Routine[] = [
     },
     {
         name: 'Arms C',
-        bookLabel: 'Arms A2',
         periodGroups: prescription([
             ['DB Row 2A', 'BB Incline Press'],
             ['Seated Low Row', 'Pushup'],
@@ -152,7 +145,6 @@ export const PROGRAM: Routine[] = [
     },
     {
         name: 'Arms D',
-        bookLabel: 'Arms B2',
         periodGroups: prescription([
             ['DB Incline Curl', 'Tricep Pushdown'],
             ['Hammer Curl', 'DB Ohd Ext'],
@@ -162,7 +154,6 @@ export const PROGRAM: Routine[] = [
     },
     {
         name: 'Legs B',
-        bookLabel: 'Legs A2',
         periodGroups: prescription([
             ['BB Ballet Squat', 'DB Lunge'],
             ['DB Leg Ext', 'Stand Leg Curl'],

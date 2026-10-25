@@ -223,7 +223,7 @@ export function formatNext(result: NextResult): string {
     }
 
     lines.push('')
-    lines.push(`${routine.name} (book: ${routine.bookLabel})`)
+    lines.push(routine.name)
     const groups = routine.periodGroups[result.period]
     for (const [blockIndex, group] of groups.entries()) {
         lines.push(
