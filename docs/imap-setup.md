@@ -80,22 +80,26 @@ IMAP_APP_PASSWORD=abcdefghijklmnop
 ## Draft pre-fill on the phone (`next --draft`)
 
 `next --draft` appends a pre-filled capture email — subject with week, Routine,
-and the Period's sets×reps; body with `week:`/`routine:` labels and one bare
-`Exercise:` line per prescribed exercise, all set values empty — to **this
-account's** Drafts. One-time phone setup:
+and the Period's sets×reps; body with `week:`/`routine:` labels and one
+`Exercise:` line per prescribed exercise — to **this account's** Drafts. Lines
+carry a first-set anchor when the data has one: the previous workout labeled
+with that same Routine supplies each weighted set's opening value, rendered as
+`Name: 165x` — bodyweight sets (and exercises substituted away last time) get
+a bare `Name:` line instead. One-time phone setup:
 
 1. Add the capture account to the phone's mail app (Gmail app → account
    settings → **Add account**, sign in to the dedicated account).
 2. After running `next --draft` on the laptop, the draft appears under that
-   account's **Drafts**. Open it, type the set values after each colon
-   (`20x12, 25x12`, `bw` for bodyweight — the set grammar of ADR-0005), and
-   send. It then ingests like any capture email.
+   account's **Drafts**. Open it, type the reps right after each `x`
+   (`165x10, 165x12`, or `bw`-style tokens for bare lines — the set grammar of
+   ADR-0005), edit a prefilled weight that no longer fits, and send. It then
+   ingests like any capture email.
 
 Notes:
 
-- Fill or delete every exercise line before sending — an unreplaced line is a
-  parse warning, and `ingest --commit` refuses a batch with warnings
-  (all-or-nothing).
+- Fill or delete every exercise line before sending — an unmodified line
+  (`165x` with no reps, or a bare colon) is a parse warning, and
+  `ingest --commit` refuses a batch with warnings (all-or-nothing).
 - If `next --draft` exits non-zero, check the Drafts folder before re-running:
   a torn-down IMAP connection can report failure even after a successful
   append, and re-running simply appends a second draft.

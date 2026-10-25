@@ -4,7 +4,12 @@ import { createImapClient, type ImapClient, imapConfigFromEnv } from './imap.ts'
 import { formatSession, ingestCommit, ingestDryRun } from './ingest.ts'
 import type { NextOverrides, NextResult } from './next.ts'
 import { formatNext, nextWorkout } from './next.ts'
-import { draftMimeMessage, formatDraftBody, formatDraftSubject } from './next-draft.ts'
+import {
+    draftMimeMessage,
+    formatDraftBody,
+    formatDraftSubject,
+    previousFirstSets,
+} from './next-draft.ts'
 import { type RoutineName, routineByName } from './program/program.ts'
 import { usage } from './usage.ts'
 
@@ -186,7 +191,9 @@ async function nextDraftEmit(
     const config = imapConfig()
     const address = imapAddress(config)
     const subject = formatDraftSubject(result)
-    const body = formatDraftBody(result)
+    // First-set anchors from the previous matching workout (e.g. the last Arms D):
+    // the "where I left off" prefill; missing or bodyweight there → bare line here.
+    const body = formatDraftBody(result, previousFirstSets(db, result.routine))
 
     // Print the regular read-only output first, then the draft preview, so
     // `--draft` never hides what plain `next` would have said.

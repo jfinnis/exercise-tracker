@@ -49,5 +49,5 @@ The default mode of ingest: it parses and prints what it understood without writ
 _Avoid_: Preview, test mode.
 
 **Capture draft**:
-A pre-filled capture email that `next --draft` appends to the capture account's Gmail Drafts over IMAP: the subject carries week, Routine, and the Period's sets×reps; the body labels `week:` and `routine:` and lists one bare `Exercise:` line per prescribed exercise in order, every set value left empty. At the gym the user fills in the numbers or deletes unused lines, then sends it — from that point it is an ordinary capture email keyed to its send date. Lives only as a Gmail draft; the CLI never deletes one.
+A pre-filled capture email that `next --draft` appends to the capture account's Gmail Drafts over IMAP: the subject carries week, Routine, and the Period's sets×reps; the body labels `week:` and `routine:` and lists one `Exercise:` line per prescribed exercise in order. The previous workout labeled with the same Routine anchors each weighted line's opening set (`Name: 165x` — the trailing `x` awaits only the reps); bodyweight and substituted-away lines stay bare. At the gym the user types the reps, edits numbers that no longer fit, then sends it — from that point it is an ordinary capture email keyed to its send date. Lives only as a Gmail draft; the CLI never deletes one.
 _Avoid_: Template, skeleton, boilerplate.

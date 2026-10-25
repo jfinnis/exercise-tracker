@@ -8,9 +8,11 @@ import {
     formatDraftBody,
     formatDraftSubject,
     type NextPlan,
+    type PreviousFirstSet,
+    previousFirstSets,
 } from './next-draft.ts'
 import { parseWorkoutEmail } from './parser.ts'
-import type { Period } from './program/program.ts'
+import { type Period, PROGRAM } from './program/program.ts'
 
 function freshDb(): Database {
     const db = openDatabase(':memory:')
@@ -18,17 +20,36 @@ function freshDb(): Database {
     return db
 }
 
-/** Insert a sessions row directly: `next` reads only date/week/routine. */
+/** Insert a sessions row directly: `next` reads only date/week/routine. Returns the id. */
 function seed(
     db: Database,
     date: string,
     { week = null, routine = null }: { week?: number | null; routine?: string | null } = {}
-): void {
-    db.query('INSERT INTO sessions (date, week, routine) VALUES (?1, ?2, ?3)').run(
-        date,
-        week,
-        routine
+): number {
+    return Number(
+        db
+            .query('INSERT INTO sessions (date, week, routine) VALUES (?1, ?2, ?3)')
+            .run(date, week, routine).lastInsertRowid
     )
+}
+
+/** Upsert the exercise by exact name and insert its first set (`position 1`). */
+function seedFirstSet(
+    db: Database,
+    sessionId: number,
+    name: string,
+    weight: number | null,
+    isBodyweight = false
+): void {
+    const existing = db.query('SELECT id FROM exercises WHERE name = ?1').get(name) as {
+        id: number
+    } | null
+    const exerciseId =
+        existing?.id ??
+        Number(db.query('INSERT INTO exercises (name) VALUES (?1)').run(name).lastInsertRowid)
+    db.query(
+        'INSERT INTO sets (session_id, exercise_id, position, weight, is_bodyweight, reps) VALUES (?1, ?2, 1, ?3, ?4, 10)'
+    ).run(sessionId, exerciseId, weight, isBodyweight ? 1 : 0)
 }
 
 /**
@@ -129,6 +150,68 @@ function plan(routine: 'Arms A' | 'Legs A', week: 1 | 2 | 3 | 4 | 5 | 6): NextPl
     return { kind: 'next', routine, week, period, origin: 'forced' }
 }
 
+describe('previousFirstSets', () => {
+    test('anchors come from the newest matching session only (labels match case-insensitively)', () => {
+        const db = freshDb()
+        const older = seed(db, '2026-09-10', { week: 2, routine: 'Arms D' })
+        seedFirstSet(db, older, 'DB Row 2A', 100)
+        const newest = seed(db, '2026-10-10', { week: 4, routine: 'arms d' })
+        seedFirstSet(db, newest, 'DB Row 2A', 115)
+
+        const first = previousFirstSets(db, 'Arms D')
+
+        expect(first.get('db row 2a')).toEqual({ weight: 115, isBodyweight: false })
+        db.close()
+    })
+
+    test('an exercise the newest session lacks (substituted) has no entry — no fallback', () => {
+        const db = freshDb()
+        const older = seed(db, '2026-09-10', { week: 2, routine: 'Arms D' })
+        seedFirstSet(db, older, 'DB Row 2A', 100)
+        const newest = seed(db, '2026-10-10', { week: 4, routine: 'Arms D' })
+        seedFirstSet(db, newest, 'Seated Low Row', 140) // swapped in; DB Row 2A skipped
+
+        const first = previousFirstSets(db, 'Arms D')
+
+        expect(first.get('db row 2a')).toBeUndefined()
+        expect(first.get('seated low row')).toEqual({ weight: 140, isBodyweight: false })
+        db.close()
+    })
+
+    test('a bodyweight first set is recorded as such', () => {
+        const db = freshDb()
+        const id = seed(db, '2026-10-10', { week: 4, routine: 'Arms D' })
+        seedFirstSet(db, id, 'Pushup', 45) // weighted pushup line in the same session
+        seedFirstSet(db, id, 'Bent Lat Raise', null, true)
+
+        const first = previousFirstSets(db, 'Arms D')
+
+        expect(first.get('pushup')).toEqual({ weight: 45, isBodyweight: false })
+        expect(first.get('bent lat raise')).toEqual({ weight: null, isBodyweight: true })
+        db.close()
+    })
+
+    test('a repeated exercise line keeps the first-inserted position-1 set', () => {
+        const db = freshDb()
+        const id = seed(db, '2026-10-10', { week: 4, routine: 'Arms D' })
+        seedFirstSet(db, id, 'DB Row 2A', 115)
+        seedFirstSet(db, id, 'DB Row 2A', 105) // the exercise came around again later
+
+        const first = previousFirstSets(db, 'Arms D')
+
+        expect(first.get('db row 2a')).toEqual({ weight: 115, isBodyweight: false })
+        db.close()
+    })
+
+    test('no matching session at all: an empty map (fresh start)', () => {
+        const db = freshDb()
+        seed(db, '2026-10-20', { routine: 'Arms B' })
+
+        expect(previousFirstSets(db, 'Legs A').size).toBe(0)
+        db.close()
+    })
+})
+
 describe('formatDraftSubject', () => {
     test('carries week, routine, and the Period prescription for the Drafts list', () => {
         expect(formatDraftSubject(plan('Arms A', 1))).toBe('Week 1 Arms A (3x15)')
@@ -138,8 +221,8 @@ describe('formatDraftSubject', () => {
 })
 
 describe('formatDraftBody', () => {
-    test('labels week and routine, then one bare `Exercise:` line in block order', () => {
-        const body = formatDraftBody(plan('Arms A', 4))
+    test('with no anchors, every exercise line stays bare in block order', () => {
+        const body = formatDraftBody(plan('Arms A', 4), new Map())
         expect(body.split('\n')).toEqual([
             'week: 4',
             'routine: Arms A',
@@ -159,7 +242,7 @@ describe('formatDraftBody', () => {
     })
 
     test('the Period C merged quads land as two blocks of 4, no labels, no dates', () => {
-        const body = formatDraftBody(plan('Legs A', 5))
+        const body = formatDraftBody(plan('Legs A', 5), new Map())
         expect(body.split('\n')).toEqual([
             'week: 5',
             'routine: Legs A',
@@ -175,13 +258,39 @@ describe('formatDraftBody', () => {
             'Calf Press:',
         ])
     })
+
+    test('anchors prefill `Weight x`; bodyweight, missing, and null-weight sets stay bare', () => {
+        const previous = new Map<string, PreviousFirstSet>([
+            ['db row 1a', { weight: 185, isBodyweight: false }],
+            ['pushup', { weight: null, isBodyweight: true }],
+            ['calf press', { weight: null, isBodyweight: false }], // backfilled null, not bw
+        ])
+
+        const body = formatDraftBody(plan('Arms A', 4), previous)
+        expect(body.split('\n')).toEqual([
+            'week: 4',
+            'routine: Arms A',
+            '',
+            'DB Row 1A: 185x',
+            'BB Incline Press:',
+            '',
+            'DB Pullover:',
+            'Pushup:', // bodyweight → bare
+            '',
+            'WG Pulldown:',
+            'DB Incline Fly:',
+            '',
+            'DB Ohd Ext:',
+            'Calf Press:', // null weight, not bodyweight → bare
+        ])
+    })
 })
 
 describe('draftMimeMessage', () => {
     test('is a complete plain-text RFC822 message with CRLF line endings', () => {
         const message = draftMimeMessage({
             subject: 'Week 4 Arms A (4x12)',
-            body: 'week: 4\nroutine: Arms A\n\nDB Row 1A:',
+            body: 'week: 4\nroutine: Arms A\n\nDB Row 1A: 185x',
             address: 'capture@gmail.com',
             date: new Date('2026-10-25T18:00:00Z'),
         })
@@ -199,7 +308,7 @@ describe('draftMimeMessage', () => {
                 'week: 4',
                 'routine: Arms A',
                 '',
-                'DB Row 1A:',
+                'DB Row 1A: 185x',
                 '',
             ].join('\r\n')
         )
@@ -210,42 +319,66 @@ describe('the draft format ingest contract (ADR-0010)', () => {
     /**
      * The grammar promise: every exercise line of a Capture Draft, once the
      * user typed set values into it, parses with zero warnings — so a filled
-     * draft ingests exactly like hand-typed capture email.
+     * draft ingests exactly like hand-typed capture email. Bare lines get a
+     * whole value; anchored `Weight x` lines get the reps appended to set one.
      */
     function filled(body: string): string {
-        // "Fill in the numbers": every bare `Exercise:` line gets three sets.
         return body
             .split('\n')
-            .map(line => (line.endsWith(':') ? `${line} 5, 5, 5` : line))
+            .map(line => {
+                if (line.endsWith(':')) {
+                    return `${line} 5, 5, 5`
+                }
+                const value = line.slice(line.indexOf(': ') + 2)
+                if (value.endsWith('x')) {
+                    return `${line}10, ${value}8, ${value}8`
+                }
+                return line
+            })
             .join('\n')
     }
 
-    test('a filled Arms A draft (Period B) parses cleanly, exercise order preserved', () => {
+    test('a filled Arms A draft (Period B) parses cleanly, anchors included, substitutions bare', () => {
         const result = plan('Arms A', 4)
         const sentDate = new Date('2026-10-26T18:00:00Z')
 
-        const parsed = parseWorkoutEmail(filled(formatDraftBody(result)), sentDate)
+        const db = freshDb()
+        const previousId = seed(db, '2026-10-04', { week: 2, routine: 'Arms A' })
+        seedFirstSet(db, previousId, 'DB Row 1A', 185)
+        seedFirstSet(db, previousId, 'BB Incline Press', 120)
+        seedFirstSet(db, previousId, 'DB Pullover', 95)
+        seedFirstSet(db, previousId, 'WG Pulldown', 100)
+        seedFirstSet(db, previousId, 'DB Incline Fly', 30)
+        seedFirstSet(db, previousId, 'DB Ohd Ext', null, true) // bodyweight → bare line
+        // Pushup and Calf Press substituted away last time → bare lines.
+
+        const parsed = parseWorkoutEmail(
+            filled(formatDraftBody(result, previousFirstSets(db, 'Arms A'))),
+            sentDate
+        )
 
         expect(parsed.warnings).toEqual([])
         expect(parsed.routine).toBe('Arms A')
         expect(parsed.week).toBe(4)
         // No `date:` line: the session keys to the send date, not the draft date.
         expect(parsed.date).toBe('2026-10-26')
+        const routine = PROGRAM.find(r => r.name === 'Arms A')
+        if (routine === undefined) throw new Error('Arms A missing from PROGRAM')
         expect(parsed.exercises.map(exercise => exercise.name)).toEqual(
-            formatDraftBody(result)
-                .split('\n')
-                .filter(line => line.endsWith(':'))
-                .map(line => line.slice(0, -1))
+            routine.periodGroups.B.flatMap(group => group.exercises)
         )
         for (const exercise of parsed.exercises) {
             expect(exercise.sets).toHaveLength(3)
         }
+        db.close()
     })
 
     test('a filled Legs A draft (Period C) parses cleanly across both merged blocks', () => {
         const result = plan('Legs A', 5)
+        const db = freshDb() // no history: empty anchor map → all bare lines
+
         const parsed = parseWorkoutEmail(
-            filled(formatDraftBody(result)),
+            filled(formatDraftBody(result, previousFirstSets(db, 'Legs A'))),
             new Date('2026-10-26T18:00:00Z')
         )
 
@@ -255,6 +388,7 @@ describe('the draft format ingest contract (ADR-0010)', () => {
         expect(parsed.exercises).toHaveLength(8)
         expect(parsed.exercises[0]?.name).toBe('BB Squat')
         expect(parsed.exercises[7]?.name).toBe('Calf Press')
+        db.close()
     })
 })
 
@@ -279,8 +413,18 @@ describe('runNextDraft', () => {
         }
     })
 
-    test('appends the capture draft to the seam and reports where it landed', async () => {
-        const db = freshDb() // empty history: the forced target defines everything
+    test('appends the capture draft with first-set anchors from the previous workout', async () => {
+        const db = freshDb()
+        // The most recent Legs A before this (forced) next: one anchor each, one
+        // bodyweight (stays bare), one substituted away (stays bare).
+        const previousId = seed(db, '2026-09-20', { week: 2, routine: 'Legs A' })
+        seedFirstSet(db, previousId, 'BB Squat', 165)
+        seedFirstSet(db, previousId, 'DB Lying Leg Curl', 50)
+        seedFirstSet(db, previousId, 'DB Lunge', 40)
+        seedFirstSet(db, previousId, 'RDL', 115)
+        seedFirstSet(db, previousId, 'Leg Press', 180)
+        seedFirstSet(db, previousId, 'Stand Leg Curl', 70)
+        seedFirstSet(db, previousId, 'DB Calf Raise 1L', null, true)
         const client = fakeDraftClient()
 
         const captured = captureOutput()
@@ -298,7 +442,11 @@ describe('runNextDraft', () => {
             expect(text).toContain('To: capture@gmail.com')
             expect(text).toContain('Subject: Week 5 Legs A (5x10)')
             expect(text).toContain('routine: Legs A')
-            expect(text).toContain('Leg Press:')
+            expect(text).toContain('BB Squat: 165x')
+            expect(text).toContain('RDL: 115x')
+            expect(text).toContain('DB Calf Raise 1L:') // bodyweight → bare
+            expect(text).toContain('Calf Press:') // substituted away → bare
+            expect(text).not.toContain('bw x')
 
             expect(captured.out()).toContain('Draft saved to capture@gmail.com Drafts')
         } finally {
