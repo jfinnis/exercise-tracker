@@ -1,0 +1,343 @@
+import type { Database } from 'bun:sqlite'
+import { describe, expect, test } from 'bun:test'
+import { runNextDraft } from './cli.ts'
+import { initSchema, openDatabase } from './db.ts'
+import type { ImapClient } from './imap.ts'
+import {
+    draftMimeMessage,
+    formatDraftBody,
+    formatDraftSubject,
+    type NextPlan,
+} from './next-draft.ts'
+import { parseWorkoutEmail } from './parser.ts'
+import type { Period } from './program/program.ts'
+
+function freshDb(): Database {
+    const db = openDatabase(':memory:')
+    initSchema(db)
+    return db
+}
+
+/** Insert a sessions row directly: `next` reads only date/week/routine. */
+function seed(
+    db: Database,
+    date: string,
+    { week = null, routine = null }: { week?: number | null; routine?: string | null } = {}
+): void {
+    db.query('INSERT INTO sessions (date, week, routine) VALUES (?1, ?2, ?3)').run(
+        date,
+        week,
+        routine
+    )
+}
+
+/**
+ * In-memory IMAP fake that records how often the draft path connected and what
+ * it appended, so `runNextDraft` can be proven to stay off the network for
+ * refusals and to append the right MIME message on success.
+ */
+function fakeDraftClient(): ImapClient & { connects: () => number; appended: () => Buffer[] } {
+    const connects = { count: 0 }
+    const appended: Buffer[] = []
+    return {
+        connect() {
+            connects.count += 1
+            return Promise.resolve()
+        },
+        logout() {
+            return Promise.resolve()
+        },
+        fetchInbox() {
+            return Promise.resolve([])
+        },
+        archiveAndLabel() {
+            return Promise.resolve()
+        },
+        appendDraft(message) {
+            appended.push(message)
+            return Promise.resolve()
+        },
+        connects() {
+            return connects.count
+        },
+        appended() {
+            return appended
+        },
+    }
+}
+
+/**
+ * Point the env vars at fake credentials for the duration of `fn` — the draft
+ * path builds its message from `IMAP_USER`, never needing the network (the
+ * client is injected). Restores afterwards, whatever the outcome.
+ */
+async function withFakeEnv<T>(fn: () => Promise<T>): Promise<T> {
+    const user = process.env.IMAP_USER
+    const pass = process.env.IMAP_APP_PASSWORD
+    process.env.IMAP_USER = 'capture@gmail.com'
+    process.env.IMAP_APP_PASSWORD = 'fake'
+    try {
+        return await fn()
+    } finally {
+        if (user === undefined) {
+            delete process.env.IMAP_USER
+        } else {
+            process.env.IMAP_USER = user
+        }
+        if (pass === undefined) {
+            delete process.env.IMAP_APP_PASSWORD
+        } else {
+            process.env.IMAP_APP_PASSWORD = pass
+        }
+    }
+}
+
+/**
+ * Route stdout/stderr into arrays so tests can assert messages and the test
+ * output stays clean. Writes still go nowhere during the window.
+ */
+function captureOutput(): {
+    out: () => string
+    err: () => string
+    restore: () => void
+} {
+    const out: string[] = []
+    const err: string[] = []
+    const stdoutWrite = process.stdout.write.bind(process.stdout)
+    const stderrWrite = process.stderr.write.bind(process.stderr)
+    process.stdout.write = ((chunk: Uint8Array | string) => {
+        out.push(chunk.toString())
+        return true
+    }) as typeof process.stdout.write
+    process.stderr.write = ((chunk: Uint8Array | string) => {
+        err.push(chunk.toString())
+        return true
+    }) as typeof process.stderr.write
+    return {
+        out: () => out.join(''),
+        err: () => err.join(''),
+        restore() {
+            process.stdout.write = stdoutWrite
+            process.stderr.write = stderrWrite
+        },
+    }
+}
+
+/** A forced-target position (the shape `--routine x --week n` yields). */
+function plan(routine: 'Arms A' | 'Legs A', week: 1 | 2 | 3 | 4 | 5 | 6): NextPlan {
+    const period: Period = week <= 2 ? 'A' : week <= 4 ? 'B' : 'C'
+    return { kind: 'next', routine, week, period, origin: 'forced' }
+}
+
+describe('formatDraftSubject', () => {
+    test('carries week, routine, and the Period prescription for the Drafts list', () => {
+        expect(formatDraftSubject(plan('Arms A', 1))).toBe('Week 1 Arms A (3x15)')
+        expect(formatDraftSubject(plan('Arms A', 4))).toBe('Week 4 Arms A (4x12)')
+        expect(formatDraftSubject(plan('Legs A', 5))).toBe('Week 5 Legs A (5x10)')
+    })
+})
+
+describe('formatDraftBody', () => {
+    test('labels week and routine, then one bare `Exercise:` line in block order', () => {
+        const body = formatDraftBody(plan('Arms A', 4))
+        expect(body.split('\n')).toEqual([
+            'week: 4',
+            'routine: Arms A',
+            '',
+            'DB Row 1A:',
+            'BB Incline Press:',
+            '',
+            'DB Pullover:',
+            'Pushup:',
+            '',
+            'WG Pulldown:',
+            'DB Incline Fly:',
+            '',
+            'DB Ohd Ext:',
+            'Calf Press:',
+        ])
+    })
+
+    test('the Period C merged quads land as two blocks of 4, no labels, no dates', () => {
+        const body = formatDraftBody(plan('Legs A', 5))
+        expect(body.split('\n')).toEqual([
+            'week: 5',
+            'routine: Legs A',
+            '',
+            'BB Squat:',
+            'DB Lying Leg Curl:',
+            'DB Lunge:',
+            'RDL:',
+            '',
+            'Leg Press:',
+            'Stand Leg Curl:',
+            'DB Calf Raise 1L:',
+            'Calf Press:',
+        ])
+    })
+})
+
+describe('draftMimeMessage', () => {
+    test('is a complete plain-text RFC822 message with CRLF line endings', () => {
+        const message = draftMimeMessage({
+            subject: 'Week 4 Arms A (4x12)',
+            body: 'week: 4\nroutine: Arms A\n\nDB Row 1A:',
+            address: 'capture@gmail.com',
+            date: new Date('2026-10-25T18:00:00Z'),
+        })
+
+        expect(message.toString('utf8')).toBe(
+            [
+                'From: capture@gmail.com',
+                'To: capture@gmail.com',
+                'Subject: Week 4 Arms A (4x12)',
+                'Date: Sun, 25 Oct 2026 18:00:00 GMT',
+                'Content-Type: text/plain; charset=utf-8',
+                'Content-Transfer-Encoding: 7bit',
+                'MIME-Version: 1.0',
+                '',
+                'week: 4',
+                'routine: Arms A',
+                '',
+                'DB Row 1A:',
+                '',
+            ].join('\r\n')
+        )
+    })
+})
+
+describe('the draft format ingest contract (ADR-0010)', () => {
+    /**
+     * The grammar promise: every exercise line of a Capture Draft, once the
+     * user typed set values into it, parses with zero warnings — so a filled
+     * draft ingests exactly like hand-typed capture email.
+     */
+    function filled(body: string): string {
+        // "Fill in the numbers": every bare `Exercise:` line gets three sets.
+        return body
+            .split('\n')
+            .map(line => (line.endsWith(':') ? `${line} 5, 5, 5` : line))
+            .join('\n')
+    }
+
+    test('a filled Arms A draft (Period B) parses cleanly, exercise order preserved', () => {
+        const result = plan('Arms A', 4)
+        const sentDate = new Date('2026-10-26T18:00:00Z')
+
+        const parsed = parseWorkoutEmail(filled(formatDraftBody(result)), sentDate)
+
+        expect(parsed.warnings).toEqual([])
+        expect(parsed.routine).toBe('Arms A')
+        expect(parsed.week).toBe(4)
+        // No `date:` line: the session keys to the send date, not the draft date.
+        expect(parsed.date).toBe('2026-10-26')
+        expect(parsed.exercises.map(exercise => exercise.name)).toEqual(
+            formatDraftBody(result)
+                .split('\n')
+                .filter(line => line.endsWith(':'))
+                .map(line => line.slice(0, -1))
+        )
+        for (const exercise of parsed.exercises) {
+            expect(exercise.sets).toHaveLength(3)
+        }
+    })
+
+    test('a filled Legs A draft (Period C) parses cleanly across both merged blocks', () => {
+        const result = plan('Legs A', 5)
+        const parsed = parseWorkoutEmail(
+            filled(formatDraftBody(result)),
+            new Date('2026-10-26T18:00:00Z')
+        )
+
+        expect(parsed.warnings).toEqual([])
+        expect(parsed.routine).toBe('Legs A')
+        expect(parsed.week).toBe(5)
+        expect(parsed.exercises).toHaveLength(8)
+        expect(parsed.exercises[0]?.name).toBe('BB Squat')
+        expect(parsed.exercises[7]?.name).toBe('Calf Press')
+    })
+})
+
+describe('runNextDraft', () => {
+    test('a refusal kind prints plain-next guidance and stays off the network', async () => {
+        // Labeled session but no week label 1-6 in reach → ask-week.
+        const db = freshDb()
+        seed(db, '2026-10-20', { routine: 'Arms B' })
+        const client = fakeDraftClient()
+
+        const captured = captureOutput()
+        try {
+            const code = await withFakeEnv(() => runNextDraft(db, [], client))
+            expect(code).toBe(1)
+            // The guidance goes where plain `next` prints it (stdout).
+            expect(captured.out()).toContain('--week 1-6')
+            expect(client.connects()).toBe(0)
+            expect(client.appended()).toHaveLength(0)
+        } finally {
+            captured.restore()
+            db.close()
+        }
+    })
+
+    test('appends the capture draft to the seam and reports where it landed', async () => {
+        const db = freshDb() // empty history: the forced target defines everything
+        const client = fakeDraftClient()
+
+        const captured = captureOutput()
+        try {
+            const code = await withFakeEnv(() =>
+                runNextDraft(db, ['--routine', 'legs a', '--week', '5'], client)
+            )
+            expect(code).toBe(0)
+            expect(client.connects()).toBe(1)
+
+            const messages = client.appended()
+            expect(messages).toHaveLength(1)
+            const text = (messages[0] ?? Buffer.alloc(0)).toString('utf8')
+            expect(text).toContain('From: capture@gmail.com')
+            expect(text).toContain('To: capture@gmail.com')
+            expect(text).toContain('Subject: Week 5 Legs A (5x10)')
+            expect(text).toContain('routine: Legs A')
+            expect(text).toContain('Leg Press:')
+
+            expect(captured.out()).toContain('Draft saved to capture@gmail.com Drafts')
+        } finally {
+            captured.restore()
+            db.close()
+        }
+    })
+
+    test('unknown options exit 1 without connecting', async () => {
+        const db = freshDb()
+        const client = fakeDraftClient()
+
+        const captured = captureOutput()
+        try {
+            await withFakeEnv(async () => {
+                expect(await runNextDraft(db, ['--bogus'], client)).toBe(1)
+            })
+            expect(captured.err()).toContain('unknown option for next: --bogus')
+            expect(client.connects()).toBe(0)
+        } finally {
+            captured.restore()
+            db.close()
+        }
+    })
+
+    test('--routine without --week exits 1 without connecting', async () => {
+        const db = freshDb()
+        const client = fakeDraftClient()
+
+        const captured = captureOutput()
+        try {
+            await withFakeEnv(async () => {
+                expect(await runNextDraft(db, ['--routine', 'legs a'], client)).toBe(1)
+            })
+            expect(captured.err()).toContain('--routine requires --week 1-6')
+            expect(client.connects()).toBe(0)
+        } finally {
+            captured.restore()
+            db.close()
+        }
+    })
+})

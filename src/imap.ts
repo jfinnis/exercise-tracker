@@ -38,6 +38,12 @@ export interface ImapClient {
     fetchInbox: () => Promise<FetchedMessage[]>
     /** Archive a message out of the inbox and apply the given Gmail label. */
     archiveAndLabel: (uid: number, label: string) => Promise<void>
+    /**
+     * Save a draft: append a fully-formed RFC822 message to the account's
+     * Drafts mailbox with the `\Draft` flag — Gmail presents it as an ordinary
+     * draft on web and mobile (see ADR-0010).
+     */
+    appendDraft: (message: Buffer) => Promise<void>
 }
 
 /** The subset of environment variables the IMAP client reads. */
@@ -113,6 +119,9 @@ export function markIngested(client: ImapClient, uid: number): Promise<void> {
 /** Gmail's "All Mail" mailbox; moving a message here archives it out of the inbox. */
 const GMAIL_ALL_MAIL = '[Gmail]/All Mail'
 
+/** Gmail's Drafts mailbox; the fallback when special-use discovery can't confirm a name. */
+const GMAIL_DRAFTS = '[Gmail]/Drafts'
+
 /**
  * Create a real IMAP client backed by imapflow, talking to the configured
  * account. The returned object implements the `ImapClient` seam so the capture
@@ -164,6 +173,27 @@ export function createImapClient(config: ImapFlowOptions): ImapClient {
                 // it from the inbox.
                 await flow.messageFlagsAdd(uid, [label], { uid: true })
                 await flow.messageMove(uid, GMAIL_ALL_MAIL, { uid: true })
+            } finally {
+                lock.release()
+            }
+        },
+
+        async appendDraft(message) {
+            // Discover the Drafts mailbox by special-use flag (like All Mail's
+            // role above) so a renamed or localized mailbox never matters; fall
+            // back to Gmail's fixed name when the server declares nothing.
+            const boxes = await flow.list()
+            const drafts = boxes.find(box => box.specialUse === '\\Drafts')?.path ?? GMAIL_DRAFTS
+            const lock = await flow.getMailboxLock(drafts)
+            try {
+                // IMAP APPEND is how a client "saves a draft": the `\Draft` flag plus
+                // the Drafts mailbox makes Gmail show the message as a working draft.
+                // imapflow resolves `false` on an APPEND NO response instead of
+                // throwing — surface that as a real error.
+                const appended = await flow.append(drafts, message, ['\\Draft'])
+                if (appended === false) {
+                    throw new Error('IMAP APPEND into Drafts was refused by the server')
+                }
             } finally {
                 lock.release()
             }

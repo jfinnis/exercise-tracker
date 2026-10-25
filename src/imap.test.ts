@@ -15,10 +15,13 @@ import {
  */
 function fakeClient(inbox: FetchedMessage[]): ImapClient & {
     archived: Array<{ uid: number; label: string }>
+    drafts: Buffer[]
 } {
     const archived: Array<{ uid: number; label: string }> = []
+    const drafts: Buffer[] = []
     return {
         archived,
+        drafts,
         connect() {
             return Promise.resolve()
         },
@@ -30,6 +33,10 @@ function fakeClient(inbox: FetchedMessage[]): ImapClient & {
         },
         archiveAndLabel(uid, label) {
             archived.push({ uid, label })
+            return Promise.resolve()
+        },
+        appendDraft(message) {
+            drafts.push(message)
             return Promise.resolve()
         },
     }
@@ -170,6 +177,30 @@ describe('listMessages', () => {
         const client = fakeClient([])
 
         expect(await listMessages(client)).toEqual([])
+    })
+})
+
+describe('appendDraft', () => {
+    test('records the draft message on the seam (separate from inbox traffic)', async () => {
+        const client = fakeClient([])
+        const message = Buffer.from(
+            [
+                'From: capture@gmail.com',
+                'To: capture@gmail.com',
+                'Subject: Week 4 Arms A (4x12)',
+                'Content-Type: text/plain; charset=utf-8',
+                '',
+                'week: 4',
+                'routine: Arms A',
+                '',
+                'DB Row 1A:',
+            ].join('\r\n')
+        )
+
+        await client.appendDraft(message)
+        await client.fetchInbox()
+
+        expect(client.drafts).toEqual([message])
     })
 })
 

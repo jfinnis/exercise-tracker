@@ -16,6 +16,7 @@ function fakeClient(inbox: FetchedMessage[]): ImapClient & { archivedUids: numbe
             archivedUids.push(uid)
             return Promise.resolve()
         },
+        appendDraft: () => Promise.resolve(),
     }
 }
 

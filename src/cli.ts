@@ -1,9 +1,10 @@
 import type { Database } from 'bun:sqlite'
 import { DEFAULT_DB_PATH, initSchema, openDatabase } from './db.ts'
-import { createImapClient, imapConfigFromEnv } from './imap.ts'
+import { createImapClient, type ImapClient, imapConfigFromEnv } from './imap.ts'
 import { formatSession, ingestCommit, ingestDryRun } from './ingest.ts'
-import type { NextResult } from './next.ts'
+import type { NextOverrides, NextResult } from './next.ts'
 import { formatNext, nextWorkout } from './next.ts'
+import { draftMimeMessage, formatDraftBody, formatDraftSubject } from './next-draft.ts'
 import { type RoutineName, routineByName } from './program/program.ts'
 import { usage } from './usage.ts'
 
@@ -116,15 +117,34 @@ function parseNextArgs(args: string[]): {
 }
 
 /**
- * `next` (ADR-0008): read-only position assessment. Opens the database first so
- * the routine column exists even on pre-ADR-0008 databases (the migration in
- * initSchema); writes nothing, reads only the sessions table.
+ * `next`'s flag pairing: `--routine` must always accompany `--week` (ADR-0008 —
+ * the Period needs the week). Both `runNext` and the `--draft` path share this,
+ * so the error text lives in one place.
  */
+function nextOverridesFrom(parsed: {
+    week?: 1 | 2 | 3 | 4 | 5 | 6
+    routine?: RoutineName
+}): { overrides: NextOverrides; error?: undefined } | { overrides?: undefined; error: string } {
+    if (parsed.routine === undefined) {
+        return { overrides: { week: parsed.week } }
+    }
+    if (parsed.week === undefined) {
+        return { error: '--routine requires --week 1-6' }
+    }
+    return { overrides: { routine: parsed.routine, week: parsed.week } }
+}
+
+/** Render `next`'s outcome as terminal text. */
 function emit(result: NextResult): ExitCode {
     process.stdout.write(`${formatNext(result)}\n`)
     return result.kind === 'stored-unknown' ? 1 : 0
 }
 
+/**
+ * `next` (ADR-0008): read-only position assessment over the sessions table.
+ * The caller has already opened the database (initSchema's migration makes the
+ * routine column exist on pre-ADR-0008 databases); this writes nothing.
+ */
 export function runNext(db: Database, args: string[]): ExitCode {
     const parsed = parseNextArgs(args)
     if (parsed.error !== undefined) {
@@ -132,14 +152,94 @@ export function runNext(db: Database, args: string[]): ExitCode {
         return 1
     }
 
-    if (parsed.routine === undefined) {
-        return emit(nextWorkout(db, { week: parsed.week }))
-    }
-    if (parsed.week === undefined) {
-        process.stderr.write('next: --routine requires --week 1-6\n')
+    const paired = nextOverridesFrom(parsed)
+    if (paired.error !== undefined) {
+        process.stderr.write(`next: ${paired.error}\n`)
         return 1
     }
-    return emit(nextWorkout(db, { routine: parsed.routine, week: parsed.week }))
+    return emit(nextWorkout(db, paired.overrides))
+}
+
+/** The From/To for a Capture Draft: the capture account itself (ADR-0010). */
+function imapAddress(config: ReturnType<typeof imapConfigFromEnv>): string {
+    const user = config.auth?.user
+    if (!user) {
+        throw new Error('IMAP_USER is not set (the dedicated Gmail address to draft from)')
+    }
+    return user
+}
+
+async function nextDraftEmit(
+    db: Database,
+    overrides: NextOverrides,
+    client: ImapClient
+): Promise<ExitCode> {
+    const result = nextWorkout(db, overrides)
+    if (result.kind !== 'next') {
+        // No derivable position: the same guidance plain `next` prints, no
+        // network call — and unlike plain `next` (a read with exit 0), the
+        // draft request itself did not happen, so exit 1.
+        emit(result)
+        return 1
+    }
+
+    const config = imapConfig()
+    const address = imapAddress(config)
+    const subject = formatDraftSubject(result)
+    const body = formatDraftBody(result)
+
+    // Print the regular read-only output first, then the draft preview, so
+    // `--draft` never hides what plain `next` would have said.
+    process.stdout.write(`${formatNext(result)}\n`)
+    process.stdout.write(`\nDraft to save (Subject: ${subject}):\n\n${body}\n\n`)
+
+    try {
+        await client.connect()
+        try {
+            await client.appendDraft(draftMimeMessage({ subject, body, address }))
+        } finally {
+            await client.logout()
+        }
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        process.stderr.write(`next --draft failed: ${message}\n`)
+        process.stderr.write(
+            "If it was drafted anyway, it is already in the account's Drafts — check there\n" +
+                'before re-running (an IMAP teardown error can report failure even when the\n' +
+                'append succeeded; re-running just makes a second draft).\n'
+        )
+        return 1
+    }
+
+    process.stdout.write(
+        `Draft saved to ${address} Drafts — open it on your phone and fill in the numbers.\n`
+    )
+    return 0
+}
+
+/**
+ * `next --draft` (ADR-0010): print the regular `next` output, then append a
+ * Capture Draft — labeled week/routine, one bare `Exercise:` line per
+ * prescribed exercise — to the capture account's Gmail Drafts, so the phone
+ * shows it ready to fill in at the gym. `client` is injectable for tests to
+ * record the draft without a real server.
+ */
+export async function runNextDraft(
+    db: Database,
+    args: string[],
+    client: ImapClient = createImapClient(imapConfig())
+): Promise<ExitCode> {
+    const parsed = parseNextArgs(args)
+    if (parsed.error !== undefined) {
+        process.stderr.write(`next: ${parsed.error}\n`)
+        return 1
+    }
+    const paired = nextOverridesFrom(parsed)
+    if (paired.error !== undefined) {
+        process.stderr.write(`next: ${paired.error}\n`)
+        return 1
+    }
+    return await nextDraftEmit(db, paired.overrides, client)
 }
 
 /** Route `ingest` to dry-run (default) or commit (`--commit`). */
@@ -171,7 +271,17 @@ export async function run(argv: string[]): Promise<ExitCode> {
             const db = openDatabase(DEFAULT_DB_PATH)
             initSchema(db)
             try {
-                return runNext(db, argv.slice(1))
+                // `--draft` routes to the async draft path (ADR-0010); it is a
+                // boolean flag, so stripping it before parsing is safe even in
+                // an argument list of any shape.
+                const rest = argv.slice(1)
+                if (rest.includes('--draft')) {
+                    return await runNextDraft(
+                        db,
+                        rest.filter(arg => arg !== '--draft')
+                    )
+                }
+                return runNext(db, rest)
             } finally {
                 db.close()
             }

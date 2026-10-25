@@ -73,3 +73,29 @@ IMAP_APP_PASSWORD=abcdefghijklmnop
 - On an explicit `markIngested` call (invoked only on `--commit`, ticket 06),
   archives the message out of the inbox and applies an `ingested` Gmail label,
   so the inbox stays a work queue. Archiving is **never** automatic on fetch.
+- Provides `appendDraft` for `next --draft`: an IMAP APPEND into this
+  account's Drafts mailbox with the `\Draft` flag, saving a pre-filled capture
+  email as a draft (see [ADR-0010](adr/0010-capture-drafts-via-imap-append.md)).
+
+## Draft pre-fill on the phone (`next --draft`)
+
+`next --draft` appends a pre-filled capture email — subject with week, Routine,
+and the Period's sets×reps; body with `week:`/`routine:` labels and one bare
+`Exercise:` line per prescribed exercise, all set values empty — to **this
+account's** Drafts. One-time phone setup:
+
+1. Add the capture account to the phone's mail app (Gmail app → account
+   settings → **Add account**, sign in to the dedicated account).
+2. After running `next --draft` on the laptop, the draft appears under that
+   account's **Drafts**. Open it, type the set values after each colon
+   (`20x12, 25x12`, `bw` for bodyweight — the set grammar of ADR-0005), and
+   send. It then ingests like any capture email.
+
+Notes:
+
+- Fill or delete every exercise line before sending — an unreplaced line is a
+  parse warning, and `ingest --commit` refuses a batch with warnings
+  (all-or-nothing).
+- If `next --draft` exits non-zero, check the Drafts folder before re-running:
+  a torn-down IMAP connection can report failure even after a successful
+  append, and re-running simply appends a second draft.

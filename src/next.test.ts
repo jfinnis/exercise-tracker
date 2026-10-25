@@ -244,4 +244,10 @@ describe('runNext — flag validation (cli seam)', () => {
         expect(runNext(db, ['--bogus'])).toBe(1)
         db.close()
     })
+
+    test('the sync path rejects --draft (cli routes it to the async draft path)', () => {
+        const db = freshDb()
+        expect(runNext(db, ['--draft'])).toBe(1)
+        db.close()
+    })
 })
