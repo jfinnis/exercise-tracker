@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { initSchema, openDatabase, saveSession } from './db.ts'
+import { initSchema, listWeighIns, openDatabase, saveSession, saveWeighIn } from './db.ts'
 import type { ParsedSession } from './parser.ts'
 
 interface ColumnInfo {
@@ -30,13 +30,14 @@ function freshDb() {
 }
 
 describe('initSchema — tables', () => {
-    test('creates the four tables from the spec', () => {
+    test('creates the five tables from the spec', () => {
         const db = freshDb()
         const names = tableNames(db)
         expect(names.has('sessions')).toBe(true)
         expect(names.has('exercises')).toBe(true)
         expect(names.has('sets')).toBe(true)
         expect(names.has('jogs')).toBe(true)
+        expect(names.has('weigh_ins')).toBe(true)
         db.close()
     })
 })
@@ -109,6 +110,17 @@ describe('initSchema — jogs columns', () => {
     })
 })
 
+describe('initSchema — weigh_ins columns', () => {
+    test('has id, date, weight_lb, both data columns required', () => {
+        const db = freshDb()
+        const cols = columns(db, 'weigh_ins')
+        expect([...cols.keys()].sort()).toEqual(['date', 'id', 'weight_lb'])
+        expect(cols.get('date')?.notnull).toBe(1)
+        expect(cols.get('weight_lb')?.notnull).toBe(1)
+        db.close()
+    })
+})
+
 describe('initSchema — idempotency', () => {
     test('running init twice does not error and preserves data', () => {
         const db = freshDb()
@@ -148,6 +160,13 @@ describe('openDatabase — foreign keys', () => {
         const db = freshDb()
         const row = db.query('PRAGMA foreign_keys').get() as { foreign_keys: number }
         expect(row.foreign_keys).toBe(1)
+        db.close()
+    })
+
+    test('waits briefly for another writer instead of failing on SQLITE_BUSY', () => {
+        const db = freshDb()
+        const row = db.query('PRAGMA busy_timeout').get() as { timeout: number }
+        expect(row.timeout).toBe(5000)
         db.close()
     })
 })
@@ -340,6 +359,36 @@ describe('saveSession', () => {
             duration_s: number
         }[]
         expect(rows).toEqual([{ distance_mi: null, duration_s: 1500 }])
+        db.close()
+    })
+})
+
+describe('weigh-ins', () => {
+    test('saveWeighIn stores a dated weight and returns its id', () => {
+        const db = freshDb()
+        const id = saveWeighIn(db, '2026-10-27', 245.5)
+
+        const row = db.query('SELECT date, weight_lb FROM weigh_ins WHERE id = ?1').get(id) as {
+            date: string
+            weight_lb: number
+        }
+        expect(row).toEqual({ date: '2026-10-27', weight_lb: 245.5 })
+        db.close()
+    })
+
+    test('listWeighIns is chronological, keeping same-date insertion order', () => {
+        const db = freshDb()
+        saveWeighIn(db, '2026-10-20', 247.4)
+        saveWeighIn(db, '2026-10-27', 245.0)
+        saveWeighIn(db, '2026-10-27', 245.4)
+        saveWeighIn(db, '2026-09-29', 243.7)
+
+        expect(listWeighIns(db).map(row => [row.date, row.weightLb])).toEqual([
+            ['2026-09-29', 243.7],
+            ['2026-10-20', 247.4],
+            ['2026-10-27', 245.0],
+            ['2026-10-27', 245.4],
+        ])
         db.close()
     })
 })

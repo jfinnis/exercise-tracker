@@ -11,6 +11,7 @@
         "start": "bun run src/cli.ts",
         "ingest": "bun run src/cli.ts ingest",
         "next": "bun run src/cli.ts next",
+        "weight": "bun run src/cli.ts weight",
         "lookup": "bun run src/lookup",
         "test": "bun test",
         "typecheck": "tsc --noEmit",

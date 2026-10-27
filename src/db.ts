@@ -11,6 +11,9 @@ export const DEFAULT_DB_PATH = 'workouts.db'
 export function openDatabase(path: string = DEFAULT_DB_PATH): Database {
     const db = new Database(path)
     db.run('PRAGMA foreign_keys = ON')
+    // Another CLI process (an ingest, a second weigh-in) may briefly hold the
+    // write lock; wait instead of failing immediately with SQLITE_BUSY.
+    db.run('PRAGMA busy_timeout = 5000')
     return db
 }
 
@@ -72,6 +75,39 @@ export function initSchema(db: Database): void {
             duration_s  INTEGER
         )
     `)
+
+    // Body weight lives outside the session/set model (ADR-0011): it is a
+    // measurement taken at home, not a gym visit, and it is a single scalar
+    // rather than a weight x reps set. Several weigh-ins may share a date.
+    db.run(`
+        CREATE TABLE IF NOT EXISTS weigh_ins (
+            id        INTEGER PRIMARY KEY,
+            date      TEXT NOT NULL,
+            weight_lb REAL NOT NULL
+        )
+    `)
+}
+
+/** One dated body-weight measurement, in pounds (ADR-0011). */
+export interface WeighIn {
+    id: number
+    date: string
+    weightLb: number
+}
+
+/** Persist one weigh-in and return its id. */
+export function saveWeighIn(db: Database, date: string, weightLb: number): number {
+    const result = db
+        .query('INSERT INTO weigh_ins (date, weight_lb) VALUES (?1, ?2)')
+        .run(date, weightLb)
+    return Number(result.lastInsertRowid)
+}
+
+/** Every weigh-in, chronological; same-date entries keep their insertion order. */
+export function listWeighIns(db: Database): WeighIn[] {
+    return db
+        .query('SELECT id, date, weight_lb AS weightLb FROM weigh_ins ORDER BY date ASC, id ASC')
+        .all() as WeighIn[]
 }
 
 /**

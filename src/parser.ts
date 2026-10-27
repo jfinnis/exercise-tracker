@@ -1,3 +1,4 @@
+import { isIsoDate } from './date.ts'
 import { routineByName } from './program/program.ts'
 
 export interface ParsedSet {
@@ -143,13 +144,6 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
 
 function isoDate(d: Date): string {
     return d.toISOString().slice(0, 10)
-}
-
-/** True when `value` is a real calendar date in strict `YYYY-MM-DD` form. */
-function isIsoDate(value: string): boolean {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
-    const parsed = new Date(`${value}T00:00:00Z`)
-    return !Number.isNaN(parsed.getTime()) && isoDate(parsed) === value
 }
 
 /**

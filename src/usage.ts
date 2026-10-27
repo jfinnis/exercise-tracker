@@ -14,6 +14,10 @@ Commands:
                     Open it on the phone at the gym, type the reps after each x, send.
   next --week 2     Force the week until capture labels catch up.
   next --routine "legs a" --week 5   Print one Routine's prescription directly.
+  weight 245        Record today's body weight (lbs) in the database.
+  weight 245 --date 2026-10-20       Backfill a weigh-in for a past date.
+  weight            Show recent weigh-ins and the change since the previous one.
+  weight --all      Show every weigh-in.
 
 Run 'workout <command> --help' for more on a command (coming soon).
 `

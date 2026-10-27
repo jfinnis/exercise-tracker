@@ -44,3 +44,17 @@ Notes:
 - Exercise names match exactly (case aside), so be consistent: pick `BB Incline Press` or `Incline BB Press` and stick with it, or they track as two different exercises.
 - One email = one workout session. Send a separate email per day, and add a `date:` line when logging past days.
 - `next` derives everything from your own typed `routine:` labels — no exercise matching, no backfill (ADR-0008). Sessions without a label are invisible to it; backfill old rows by hand if you want them to contribute to "what's next".
+
+## Body weight
+
+Body weight is recorded directly at the laptop — no email, because you weigh yourself at home:
+
+```bash
+bun run weight 245                    # record today (local date), in lbs
+bun run weight 245.5                  # decimals are fine
+bun run weight 245 --date 2026-10-20  # backfill a forgotten weigh-in
+bun run weight                        # recent weigh-ins, with deltas
+bun run weight --all                  # full history
+```
+
+Recording prints the previous weigh-in and the closest one at or before four weeks back, so the number has context. Weigh-ins live in their own `weigh_ins` table, not in `sessions` (ADR-0011): a scale reading is not a gym visit, and several on one date stay separate rather than overwriting each other. `--date` must be a real `YYYY-MM-DD` on or before today; values outside 50–1000 lb are rejected as typos.

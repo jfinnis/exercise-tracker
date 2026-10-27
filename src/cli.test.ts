@@ -7,6 +7,10 @@ describe('cli', () => {
         expect(usage()).toContain('ingest')
     })
 
+    test('usage mentions the weight command', () => {
+        expect(usage()).toContain('weight')
+    })
+
     test('no command exits 0 (prints usage)', async () => {
         expect(await run([])).toBe(0)
     })

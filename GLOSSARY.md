@@ -24,6 +24,10 @@ _Avoid_: Movement, group, type, tag.
 A cardio effort recorded as distance (miles) and duration, separate from the set/weight/reps model. Its own category of entry; a session may have jogs, lifting, or both.
 _Avoid_: Run, cardio, activity.
 
+**Weigh-in**:
+One dated body-weight measurement in pounds, recorded directly at the laptop with `weight <lbs>` — no email capture, because it happens at home. Stored in its own table, never a Session or an Exercise; several on one date are separate weigh-ins, never merged. The date defaults to the local calendar date and can be typed explicitly with `--date YYYY-MM-DD`.
+_Avoid_: Weight entry, measurement, bodyweight (reserved for unloaded sets).
+
 **Week**:
 The position (an integer, 1–6 expected) within the repeating training cycle, recorded per session via an optional `week:` line. It exists so progress analysis can account for lower numbers in high-volume weeks being a function of the training structure, not reduced strength.
 _Avoid_: Phase, cycle, block.

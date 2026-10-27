@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite'
-import { DEFAULT_DB_PATH, initSchema, openDatabase } from './db.ts'
+import { localIsoDate } from './date.ts'
+import { DEFAULT_DB_PATH, initSchema, listWeighIns, openDatabase } from './db.ts'
 import { createImapClient, type ImapClient, imapConfigFromEnv } from './imap.ts'
 import { formatSession, ingestCommit, ingestDryRun } from './ingest.ts'
 import type { NextOverrides, NextResult } from './next.ts'
@@ -12,6 +13,13 @@ import {
 } from './next-draft.ts'
 import { type RoutineName, routineByName } from './program/program.ts'
 import { usage } from './usage.ts'
+import {
+    DEFAULT_HISTORY_LIMIT,
+    formatHistory,
+    formatRecorded,
+    parseWeightArgs,
+    recordWeight,
+} from './weight.ts'
 
 type ExitCode = 0 | 1
 
@@ -254,6 +262,29 @@ async function runIngest(argv: string[]): Promise<ExitCode> {
     return argv.includes('--commit') ? await runCommit() : await runDryRun()
 }
 
+/**
+ * `weight` (ADR-0011): record one local weigh-in, or print history when no
+ * number is given. Unlike workouts, this writes straight from the laptop — the
+ * measurement happens here, so there is no email to ingest.
+ */
+export function runWeight(db: Database, args: string[]): ExitCode {
+    const parsed = parseWeightArgs(args)
+    if (parsed.error !== undefined) {
+        process.stderr.write(`weight: ${parsed.error}\n`)
+        return 1
+    }
+
+    if (parsed.weightLb === undefined) {
+        const limit = parsed.all ? null : DEFAULT_HISTORY_LIMIT
+        process.stdout.write(`${formatHistory(listWeighIns(db), limit)}\n`)
+        return 0
+    }
+
+    const result = recordWeight(db, parsed.date ?? localIsoDate(), parsed.weightLb)
+    process.stdout.write(`${formatRecorded(result)}\n`)
+    return 0
+}
+
 export async function run(argv: string[]): Promise<ExitCode> {
     const [command] = argv
 
@@ -289,6 +320,16 @@ export async function run(argv: string[]): Promise<ExitCode> {
                     )
                 }
                 return runNext(db, rest)
+            } finally {
+                db.close()
+            }
+        }
+
+        case 'weight': {
+            const db = openDatabase(DEFAULT_DB_PATH)
+            initSchema(db)
+            try {
+                return runWeight(db, argv.slice(1))
             } finally {
                 db.close()
             }
