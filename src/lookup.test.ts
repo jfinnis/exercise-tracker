@@ -87,6 +87,8 @@ describe('lookupSets', () => {
             '2026-10-21  BB Incline Press  120x10, 120x10, 130x8, 140x8',
             '2026-10-22  DB Press  50x12, 50x12',
             '2026-10-28  BB Incline Press  122.5x8',
+            '',
+            'Max: 2026-10-21  BB Incline Press  120x10, 120x10, 130x8, 140x8',
         ])
         db.close()
     })
@@ -96,6 +98,8 @@ describe('lookupSets', () => {
         expect(lookupSets(db, 'incline BB')).toEqual([
             '2026-10-21  BB Incline Press  120x10, 120x10, 130x8, 140x8',
             '2026-10-28  BB Incline Press  122.5x8',
+            '',
+            'Max: 2026-10-21  BB Incline Press  120x10, 120x10, 130x8, 140x8',
         ])
         db.close()
     })
@@ -165,6 +169,66 @@ describe('lookupSets', () => {
             '2026-10-20  Jog  1.5m 12:30 (7.2mph), 2m 16:40 (7.2mph)',
             '2026-10-20  Row  60x12',
         ])
+        db.close()
+    })
+
+    test('the max line repeats the whole line, not just the top set', () => {
+        const db = freshDb()
+        saveSession(
+            db,
+            session('2026-10-01', [
+                { name: 'Deadlift', sets: [set(1, 90, 10), set(2, 140, 3), set(3, 135, 5)] },
+            ]),
+            null
+        )
+        saveSession(db, session('2026-10-08', [{ name: 'Deadlift', sets: [set(1, 130, 5)] }]), null)
+        expect(lookupSets(db, 'deadlift')).toEqual([
+            '2026-10-01  Deadlift  90x10, 140x3, 135x5',
+            '2026-10-08  Deadlift  130x5',
+            '',
+            'Max: 2026-10-01  Deadlift  90x10, 140x3, 135x5',
+        ])
+        db.close()
+    })
+
+    test('ties keep the earliest date that reached the top weight', () => {
+        const db = freshDb()
+        saveSession(db, session('2026-10-01', [{ name: 'Squat', sets: [set(1, 100, 5)] }]), null)
+        saveSession(db, session('2026-10-05', [{ name: 'Squat', sets: [set(1, 100, 8)] }]), null)
+        saveSession(db, session('2026-10-12', [{ name: 'Squat', sets: [set(1, 95, 5)] }]), null)
+        expect(lookupSets(db, 'squat')).toEqual([
+            '2026-10-01  Squat  100x5',
+            '2026-10-05  Squat  100x8',
+            '2026-10-12  Squat  95x5',
+            '',
+            'Max: 2026-10-01  Squat  100x5',
+        ])
+        db.close()
+    })
+
+    test('bodyweight sets never count toward the max', () => {
+        const db = freshDb()
+        saveSession(
+            db,
+            session('2026-10-01', [
+                { name: 'Pullup', sets: [set(1, null, 15, true), set(2, 45, 5)] },
+            ]),
+            null
+        )
+        saveSession(db, session('2026-10-08', [{ name: 'Pullup', sets: [set(1, 40, 6)] }]), null)
+        expect(lookupSets(db, 'pullup')).toEqual([
+            '2026-10-01  Pullup  BWx15, 45x5',
+            '2026-10-08  Pullup  40x6',
+            '',
+            'Max: 2026-10-01  Pullup  BWx15, 45x5',
+        ])
+        db.close()
+    })
+
+    test('a single-line exercise gets no Max line duplicating it', () => {
+        const db = freshDb()
+        saveSession(db, session('2026-10-01', [{ name: 'Squat', sets: [set(1, 100, 5)] }]), null)
+        expect(lookupSets(db, 'squat')).toEqual(['2026-10-01  Squat  100x5'])
         db.close()
     })
 })

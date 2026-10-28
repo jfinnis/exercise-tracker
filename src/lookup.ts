@@ -60,14 +60,58 @@ function tokenMatches(tokens: string[], name: string): boolean {
     return tokens.every(token => name.includes(token) || token.includes(name))
 }
 
+/** Format one grouped line: date, name, and labels joined by ", ". */
+function groupLine(line: GroupedLine): string {
+    return `${line.date}  ${line.name}  ${line.labels.join(', ')}`
+}
+
+/** Case-insensitive name ordering, matching the per-date ordering above. */
+function compareNames(a: string, b: string): number {
+    const aName = a.toLowerCase()
+    const bName = b.toLowerCase()
+    return aName < bName ? -1 : aName > bName ? 1 : 0
+}
+
+/**
+ * The summary block: a blank line then one `Max:` line per matched exercise that
+ * has a weighted set. Each repeats, verbatim, the grouped line of the earliest
+ * date that hit the exercise's heaviest weight — the repeat only earns its place
+ * when the exercise spans more than one line, otherwise it would duplicate the
+ * line directly above it. Bodyweight-only exercises and jogs contribute nothing.
+ */
+function maxLines(
+    groups: GroupedLine[],
+    best: Map<string, { weight: number; date: string }>
+): string[] {
+    const byName = new Map<string, GroupedLine[]>()
+    for (const line of groups) {
+        const siblings = byName.get(line.name)
+        if (siblings === undefined) byName.set(line.name, [line])
+        else siblings.push(line)
+    }
+
+    const lines: string[] = []
+    for (const name of [...best.keys()].sort(compareNames)) {
+        const siblings = byName.get(name) ?? []
+        if (siblings.length < 2) continue
+        const top = best.get(name)
+        if (top === undefined) continue
+        const line = siblings.find(candidate => candidate.date === top.date)
+        if (line === undefined) continue
+        lines.push(`Max: ${groupLine(line)}`)
+    }
+    return lines
+}
+
 /**
  * Look up sets and jogs whose name fuzzy-matches `query`: every whitespace-
  * separated token must appear in the name, case-insensitively (so "press" finds
  * "BB Incline Press" and "DB Press"; "incline bb" also finds both), with the
  * extra rule that tokens containing the name also match — that is what lets
  * "jogs" find the virtual name "Jog". Rows are grouped into one line per session
- * date and name, ordered by date ascending. Returns the formatted lines, empty
- * when nothing matches.
+ * date and name, ordered by date ascending. A blank line and a `Max:` repeat of
+ * the heaviest-weight line per exercise follow when there is one to show. Returns
+ * the formatted lines, empty when nothing matches.
  */
 export function lookupSets(db: Database, query: string): string[] {
     const tokens = query
@@ -78,6 +122,7 @@ export function lookupSets(db: Database, query: string): string[] {
     if (tokens.length === 0) return []
 
     const entries: Entry[] = []
+    const bestByExercise = new Map<string, { weight: number; date: string }>()
 
     const exercises = db.query('SELECT id, name FROM exercises').all() as {
         id: number
@@ -105,6 +150,15 @@ export function lookupSets(db: Database, query: string): string[] {
                 name: row.name,
                 label: setLabel(row.weight, row.isBodyweight, row.reps),
             })
+
+            // Rows arrive date-ascending, so a strict `>` keeps the earliest date
+            // that reached an exercise's heaviest weight.
+            if (!row.isBodyweight && row.weight !== null) {
+                const best = bestByExercise.get(row.name)
+                if (best === undefined || row.weight > best.weight) {
+                    bestByExercise.set(row.name, { weight: row.weight, date: row.date })
+                }
+            }
         }
     }
 
@@ -133,22 +187,22 @@ export function lookupSets(db: Database, query: string): string[] {
     // relies on sort stability to preserve st.id/j.id insertion order.
     entries.sort((a, b) => {
         if (a.date !== b.date) return a.date < b.date ? -1 : 1
-        const aName = a.name.toLowerCase()
-        const bName = b.name.toLowerCase()
-        return aName < bName ? -1 : aName > bName ? 1 : 0
+        return compareNames(a.name, b.name)
     })
 
-    const lines: GroupedLine[] = []
+    const groups: GroupedLine[] = []
     for (const entry of entries) {
-        const previous = lines.at(-1)
+        const previous = groups.at(-1)
         if (previous && previous.date === entry.date && previous.name === entry.name) {
             previous.labels.push(entry.label)
         } else {
-            lines.push({ date: entry.date, name: entry.name, labels: [entry.label] })
+            groups.push({ date: entry.date, name: entry.name, labels: [entry.label] })
         }
     }
 
-    return lines.map(line => `${line.date}  ${line.name}  ${line.labels.join(', ')}`)
+    const lines = groups.map(groupLine)
+    const summary = maxLines(groups, bestByExercise)
+    return summary.length === 0 ? lines : [...lines, '', ...summary]
 }
 
 /** Print one formatted line per matching group; exit 1 when nothing matches. */
