@@ -60,9 +60,51 @@ function tokenMatches(tokens: string[], name: string): boolean {
     return tokens.every(token => name.includes(token) || token.includes(name))
 }
 
-/** Format one grouped line: date, name, and labels joined by ", ". */
-function groupLine(line: GroupedLine): string {
-    return `${line.date}  ${line.name}  ${line.labels.join(', ')}`
+/**
+ * ANSI bold bright green for the record set inside a `Max:` line. Green reads as
+ * a record rather than an error (red would clash with failure output), and bold
+ * keeps it legible on both light and dark terminals.
+ */
+const MAX_HIGHLIGHT = '\u001b[1;92m'
+const RESET = '\u001b[0m'
+
+/** Alternating foreground tints for the history rows: white, then off-white. */
+const STRIPE_WHITE = '\u001b[38;5;7m'
+const STRIPE_OFF_WHITE = '\u001b[38;5;250m'
+const RESET_FG = '\u001b[39m'
+
+/** Rows per alternating band. */
+export const STRIPE_ROWS = 4
+
+/**
+ * Tint alternating bands of `STRIPE_ROWS` history rows white and off-white so a
+ * long lookup list can be skimmed without a solid wall of one colour. Only the
+ * foreground changes, leaving a transparent terminal background alone. The
+ * summary block after the blank separator is left plain: it is short, and its
+ * `Max:` lines already stand out via the green record highlight.
+ */
+export function stripeLines(lines: string[]): string[] {
+    const separator = lines.indexOf('')
+    const end = separator === -1 ? lines.length : separator
+    return lines.map((line, index) => {
+        if (index >= end) return line
+        const color = Math.floor(index / STRIPE_ROWS) % 2 === 1 ? STRIPE_OFF_WHITE : STRIPE_WHITE
+        return `${color}${line}${RESET_FG}`
+    })
+}
+
+/**
+ * Format one grouped line: date, name, and labels joined by ", ". When
+ * `highlightWeight` is given, the set(s) at that weight are wrapped in ANSI
+ * colour so the record stands out inside the repeated `Max:` line.
+ */
+function groupLine(line: GroupedLine, highlightWeight: number | null = null): string {
+    const labels = line.labels.map(label =>
+        highlightWeight !== null && label.startsWith(`${highlightWeight}x`)
+            ? `${MAX_HIGHLIGHT}${label}${RESET}`
+            : label
+    )
+    return `${line.date}  ${line.name}  ${labels.join(', ')}`
 }
 
 /** Case-insensitive name ordering, matching the per-date ordering above. */
@@ -81,7 +123,8 @@ function compareNames(a: string, b: string): number {
  */
 function maxLines(
     groups: GroupedLine[],
-    best: Map<string, { weight: number; date: string }>
+    best: Map<string, { weight: number; date: string }>,
+    highlight: boolean
 ): string[] {
     const byName = new Map<string, GroupedLine[]>()
     for (const line of groups) {
@@ -98,7 +141,7 @@ function maxLines(
         if (top === undefined) continue
         const line = siblings.find(candidate => candidate.date === top.date)
         if (line === undefined) continue
-        lines.push(`Max: ${groupLine(line)}`)
+        lines.push(`Max: ${groupLine(line, highlight ? top.weight : null)}`)
     }
     return lines
 }
@@ -110,10 +153,11 @@ function maxLines(
  * extra rule that tokens containing the name also match — that is what lets
  * "jogs" find the virtual name "Jog". Rows are grouped into one line per session
  * date and name, ordered by date ascending. A blank line and a `Max:` repeat of
- * the heaviest-weight line per exercise follow when there is one to show. Returns
- * the formatted lines, empty when nothing matches.
+ * the heaviest-weight line per exercise follow when there is one to show; with
+ * `highlight`, the top-weight set(s) in those lines are coloured. Returns the
+ * formatted lines, empty when nothing matches.
  */
-export function lookupSets(db: Database, query: string): string[] {
+export function lookupSets(db: Database, query: string, highlight = false): string[] {
     const tokens = query
         .toLowerCase()
         .trim()
@@ -200,9 +244,14 @@ export function lookupSets(db: Database, query: string): string[] {
         }
     }
 
-    const lines = groups.map(groupLine)
-    const summary = maxLines(groups, bestByExercise)
+    const lines = groups.map(group => groupLine(group))
+    const summary = maxLines(groups, bestByExercise, highlight)
     return summary.length === 0 ? lines : [...lines, '', ...summary]
+}
+
+/** Colour only on a real terminal, and never when the user asked for plain output. */
+function supportsColor(): boolean {
+    return process.stdout.isTTY === true && process.env.NO_COLOR === undefined
 }
 
 /** Print one formatted line per matching group; exit 1 when nothing matches. */
@@ -215,12 +264,13 @@ function main(argv: string[]): 0 | 1 {
 
     const db = openDatabase(DEFAULT_DB_PATH)
     try {
-        const lines = lookupSets(db, query)
+        const color = supportsColor()
+        const lines = lookupSets(db, query, color)
         if (lines.length === 0) {
             process.stderr.write(`No exercises or jogs matching "${query}" in ${DEFAULT_DB_PATH}\n`)
             return 1
         }
-        for (const line of lines) process.stdout.write(`${line}\n`)
+        for (const line of color ? stripeLines(lines) : lines) process.stdout.write(`${line}\n`)
         return 0
     } finally {
         db.close()

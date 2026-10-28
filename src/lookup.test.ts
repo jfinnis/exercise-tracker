@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { initSchema, openDatabase, saveSession } from './db.ts'
-import { lookupSets } from './lookup.ts'
+import { lookupSets, STRIPE_ROWS, stripeLines } from './lookup.ts'
 import type { ParsedJog, ParsedSession, ParsedSet } from './parser.ts'
 
 function freshDb() {
@@ -230,5 +230,76 @@ describe('lookupSets', () => {
         saveSession(db, session('2026-10-01', [{ name: 'Squat', sets: [set(1, 100, 5)] }]), null)
         expect(lookupSets(db, 'squat')).toEqual(['2026-10-01  Squat  100x5'])
         db.close()
+    })
+
+    test('highlighting colours only the top-weight sets, and only in the Max line', () => {
+        const db = freshDb()
+        saveSession(
+            db,
+            session('2026-10-01', [
+                { name: 'Deadlift', sets: [set(1, 90, 10), set(2, 140, 3), set(3, 140, 2)] },
+            ]),
+            null
+        )
+        saveSession(db, session('2026-10-08', [{ name: 'Deadlift', sets: [set(1, 130, 5)] }]), null)
+        expect(lookupSets(db, 'deadlift', true)).toEqual([
+            '2026-10-01  Deadlift  90x10, 140x3, 140x2',
+            '2026-10-08  Deadlift  130x5',
+            '',
+            'Max: 2026-10-01  Deadlift  90x10, \u001b[1;92m140x3\u001b[0m, \u001b[1;92m140x2\u001b[0m',
+        ])
+        db.close()
+    })
+
+    test('highlighting leaves bodyweight labels alone', () => {
+        const db = freshDb()
+        saveSession(
+            db,
+            session('2026-10-01', [
+                { name: 'Pullup', sets: [set(1, null, 15, true), set(2, 45, 5)] },
+            ]),
+            null
+        )
+        saveSession(db, session('2026-10-08', [{ name: 'Pullup', sets: [set(1, 40, 6)] }]), null)
+        expect(lookupSets(db, 'pullup', true)).toEqual([
+            '2026-10-01  Pullup  BWx15, 45x5',
+            '2026-10-08  Pullup  40x6',
+            '',
+            'Max: 2026-10-01  Pullup  BWx15, \u001b[1;92m45x5\u001b[0m',
+        ])
+        db.close()
+    })
+})
+
+describe('stripeLines', () => {
+    const WHITE = '\u001b[97m'
+    const OFF_WHITE = '\u001b[37m'
+    const END = '\u001b[39m'
+
+    test('alternates bands of STRIPE_ROWS rows, white first', () => {
+        const lines = Array.from({ length: STRIPE_ROWS * 2 + 2 }, (_, index) => `row ${index}`)
+        const striped = stripeLines(lines)
+        expect(striped.slice(0, STRIPE_ROWS)).toEqual(
+            lines.slice(0, STRIPE_ROWS).map(line => `${WHITE}${line}${END}`)
+        )
+        expect(striped.slice(STRIPE_ROWS, STRIPE_ROWS * 2)).toEqual(
+            lines.slice(STRIPE_ROWS, STRIPE_ROWS * 2).map(line => `${OFF_WHITE}${line}${END}`)
+        )
+        expect(striped.slice(STRIPE_ROWS * 2)).toEqual(
+            lines.slice(STRIPE_ROWS * 2).map(line => `${WHITE}${line}${END}`)
+        )
+    })
+
+    test('leaves the separated summary block plain', () => {
+        expect(stripeLines(['row', '', 'Max: row', 'Max: row'])).toEqual([
+            `${WHITE}row${END}`,
+            '',
+            'Max: row',
+            'Max: row',
+        ])
+    })
+
+    test('passes an empty list through', () => {
+        expect(stripeLines([])).toEqual([])
     })
 })
