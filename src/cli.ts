@@ -34,10 +34,12 @@ function imapConfig() {
 
 /**
  * Dry run (default): print a summary of every unprocessed email. Reads only —
- * nothing is written or archived (ticket 05, ADR-0004).
+ * nothing is written or archived (ticket 05, ADR-0004). `client` is injectable
+ * for tests; the real path connects with the configured IMAP account.
  */
-async function runDryRun(): Promise<ExitCode> {
-    const client = createImapClient(imapConfig())
+export async function runDryRun(
+    client: ImapClient = createImapClient(imapConfig())
+): Promise<ExitCode> {
     await client.connect()
     try {
         const items = await ingestDryRun(client)
@@ -49,6 +51,9 @@ async function runDryRun(): Promise<ExitCode> {
         for (const item of items) {
             process.stdout.write(`${formatSession(item.session)}\n\n`)
         }
+        process.stdout.write(
+            'Run `bun ingest --commit` to write them to the database and archive the source emails.\n'
+        )
         return 0
     } finally {
         await client.logout()
@@ -170,7 +175,16 @@ export function runNext(db: Database, args: string[]): ExitCode {
         process.stderr.write(`next: ${paired.error}\n`)
         return 1
     }
-    return emit(nextWorkout(db, paired.overrides))
+    const result = nextWorkout(db, paired.overrides)
+    const code = emit(result)
+    // Only a derivable next workout can be drafted, so the hint would be a
+    // dead end on the overview/ask-week/stored-unknown guidance.
+    if (result.kind === 'next') {
+        process.stdout.write(
+            '\nRun `bun next --draft` to draft this workout to the capture account.\n'
+        )
+    }
+    return code
 }
 
 /** The From/To for a Capture Draft: the capture account itself (ADR-0010). */

@@ -272,8 +272,8 @@ describe('lookupSets', () => {
 })
 
 describe('stripeLines', () => {
-    const WHITE = '\u001b[97m'
-    const OFF_WHITE = '\u001b[37m'
+    const WHITE = '\u001b[38;5;7m'
+    const OFF_WHITE = '\u001b[38;5;250m'
     const END = '\u001b[39m'
 
     test('alternates bands of STRIPE_ROWS rows, white first', () => {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { runDryRun } from './cli.ts'
 import { initSchema, openDatabase } from './db.ts'
 import type { FetchedMessage, ImapClient } from './imap.ts'
 import { formatSession, ingestCommit, ingestDryRun } from './ingest.ts'
@@ -25,6 +26,22 @@ function freshDb() {
     const db = openDatabase(':memory:')
     initSchema(db)
     return db
+}
+
+/** Route stdout into an array so dry-run assertions don't pollute the test output. */
+function captureStdout(): { out: () => string; restore: () => void } {
+    const out: string[] = []
+    const stdoutWrite = process.stdout.write.bind(process.stdout)
+    process.stdout.write = ((chunk: Uint8Array | string) => {
+        out.push(chunk.toString())
+        return true
+    }) as typeof process.stdout.write
+    return {
+        out: () => out.join(''),
+        restore() {
+            process.stdout.write = stdoutWrite
+        },
+    }
 }
 
 function message(
@@ -197,6 +214,31 @@ describe('ingestDryRun', () => {
     test('returns an empty list when the inbox is empty', async () => {
         const client = fakeClient([])
         expect(await ingestDryRun(client)).toEqual([])
+    })
+})
+
+describe('runDryRun — commit hint', () => {
+    test('reminds the user to commit when there is something to ingest', async () => {
+        const client = fakeClient([
+            message(1, 'Bench Press: 135x5', new Date('2026-10-10T18:00:00Z')),
+        ])
+        const captured = captureStdout()
+        try {
+            expect(await runDryRun(client)).toBe(0)
+            expect(captured.out()).toContain('Run `bun ingest --commit`')
+        } finally {
+            captured.restore()
+        }
+    })
+
+    test('omits the commit hint when the inbox has nothing to ingest', async () => {
+        const captured = captureStdout()
+        try {
+            expect(await runDryRun(fakeClient([]))).toBe(0)
+            expect(captured.out()).not.toContain('--commit')
+        } finally {
+            captured.restore()
+        }
     })
 })
 

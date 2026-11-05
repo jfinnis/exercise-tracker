@@ -32,6 +32,22 @@ function asNext(result: NextResult): Extract<NextResult, { kind: 'next' }> {
     return result
 }
 
+/** Route stdout into an array so hint assertions don't pollute the test output. */
+function captureStdout(): { out: () => string; restore: () => void } {
+    const out: string[] = []
+    const stdoutWrite = process.stdout.write.bind(process.stdout)
+    process.stdout.write = ((chunk: Uint8Array | string) => {
+        out.push(chunk.toString())
+        return true
+    }) as typeof process.stdout.write
+    return {
+        out: () => out.join(''),
+        restore() {
+            process.stdout.write = stdoutWrite
+        },
+    }
+}
+
 describe('nextWorkout — the validation anchor', () => {
     test('history through 2026-10-20 derives Week 4 · Period B · next: Legs A', () => {
         const db = freshDb()
@@ -217,6 +233,34 @@ describe('nextWorkout — overview fallback', () => {
         )
         expect(text).toContain('Block 2 — 4 exercises — 5x10')
         db.close()
+    })
+})
+
+describe('runNext — draft hint', () => {
+    test('prints the --draft hint when a next workout is derivable', () => {
+        const db = freshDb()
+        seed(db, '2026-10-20', { week: 4, routine: 'Arms B' })
+        const captured = captureStdout()
+        try {
+            expect(runNext(db, [])).toBe(0)
+            expect(captured.out()).toContain('Run `bun next --draft`')
+        } finally {
+            captured.restore()
+            db.close()
+        }
+    })
+
+    test('omits the --draft hint when the result is not draftable', () => {
+        const db = freshDb()
+        // No labeled sessions: the overview cannot be drafted.
+        const captured = captureStdout()
+        try {
+            expect(runNext(db, [])).toBe(0)
+            expect(captured.out()).not.toContain('--draft')
+        } finally {
+            captured.restore()
+            db.close()
+        }
     })
 })
 
