@@ -236,6 +236,50 @@ describe('parseWorkoutEmail — tolerance and whitespace', () => {
     })
 })
 
+describe('parseWorkoutEmail — note', () => {
+    test('a note: line is stored as the session note', () => {
+        const result = parseWorkoutEmail('note: time constrained\nBench Press: 135x5', SENT)
+
+        expect(result.note).toBe('time constrained')
+        expect(result.warnings).toEqual([])
+        expect(firstExercise(result).name).toBe('Bench Press')
+    })
+
+    test('no note line stores null without a warning', () => {
+        const result = parseWorkoutEmail('Bench Press: 135x5', SENT)
+
+        expect(result.note).toBeNull()
+        expect(result.warnings).toEqual([])
+    })
+
+    test('an empty note line warns and stores null', () => {
+        const result = parseWorkoutEmail('note:\nBench Press: 135x5', SENT)
+
+        expect(result.note).toBeNull()
+        expect(result.warnings).toHaveLength(1)
+        expect(result.warnings[0]).toContain('empty note')
+    })
+
+    test('the note header is case-insensitive and lives alongside other headers', () => {
+        const body = [
+            'date: 2026-10-10',
+            'week: 3',
+            'routine: arms b',
+            'NOTE: short on time',
+            '',
+            'Bench Press: 135x5',
+        ].join('\n')
+
+        const result = parseWorkoutEmail(body, SENT)
+
+        expect(result.note).toBe('short on time')
+        expect(result.date).toBe('2026-10-10')
+        expect(result.week).toBe(3)
+        expect(result.routine).toBe('Arms B')
+        expect(result.warnings).toEqual([])
+    })
+})
+
 describe('parseWorkoutEmail — full realistic email', () => {
     test('parses a complete multi-line session end to end', () => {
         const body = [

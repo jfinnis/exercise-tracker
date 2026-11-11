@@ -157,6 +157,12 @@ describe('formatSession', () => {
         expect(text.toLowerCase()).not.toContain('null')
     })
 
+    test('renders the session note when present', () => {
+        const text = formatSession(session({ note: 'time constrained' }))
+
+        expect(text).toContain('note: time constrained')
+    })
+
     test('surfaces warnings prominently', () => {
         const text = formatSession(
             session({ warnings: ['week 9 is outside the expected range 1-6'] })
@@ -299,6 +305,24 @@ describe('ingestCommit', () => {
             source_msg: string | null
         }
         expect(row.source_msg).toBeNull()
+        db.close()
+    })
+
+    test('stores a note: header in the sessions table', async () => {
+        const db = freshDb()
+        const client = fakeClient([
+            message(
+                1,
+                'note: time constrained\nBench Press: 135x5',
+                new Date('2026-10-10T18:00:00Z')
+            ),
+        ])
+
+        const result = await ingestCommit(client, db)
+
+        expect(result).toEqual({ committed: true, count: 1 })
+        const row = db.query('SELECT note FROM sessions').get() as { note: string | null }
+        expect(row.note).toBe('time constrained')
         db.close()
     })
 

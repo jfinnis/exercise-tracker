@@ -28,6 +28,10 @@ _Avoid_: Run, cardio, activity.
 One dated body-weight measurement in pounds, recorded directly at the laptop with `weight <lbs>` — no email capture, because it happens at home. Stored in its own table, never a Session or an Exercise; several on one date are separate weigh-ins, never merged. The date defaults to the local calendar date and can be typed explicitly with `--date YYYY-MM-DD`.
 _Avoid_: Weight entry, measurement, bodyweight (reserved for unloaded sets).
 
+**Note**:
+Free-text annotation on a Session, captured via an optional `note:` line and stored with the session. Used to record context that the sets alone don't show — e.g. a session cut short for time, or an exercise substituted out. Does not affect the Session's identity or how its sets are analysed.
+_Avoid_: Comment, remark, memo.
+
 **Week**:
 The position (an integer, 1–6 expected) within the repeating training cycle, recorded per session via an optional `week:` line. It exists so progress analysis can account for lower numbers in high-volume weeks being a function of the training structure, not reduced strength.
 _Avoid_: Phase, cycle, block.

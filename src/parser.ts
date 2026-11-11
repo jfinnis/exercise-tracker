@@ -36,6 +36,7 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
     let date = isoDate(sentDate)
     let week: number | null = null
     let routine: string | null = null
+    let note: string | null = null
 
     for (const rawLine of body.split('\n')) {
         const line = rawLine.trim()
@@ -91,6 +92,15 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
             continue
         }
 
+        if (name.toLowerCase() === 'note') {
+            if (rest === '') {
+                warnings.push('empty note line; ignoring it')
+                continue
+            }
+            note = rest
+            continue
+        }
+
         if (name.toLowerCase() === 'jog') {
             const full = rest.match(/^([\d.]+)\s*m\s+in\s+(\d+):(\d{2})$/i)
             if (full) {
@@ -135,7 +145,7 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
         date,
         week,
         routine,
-        note: null,
+        note,
         exercises,
         jogs,
         warnings,
