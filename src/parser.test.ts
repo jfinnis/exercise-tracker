@@ -280,11 +280,94 @@ describe('parseWorkoutEmail — note', () => {
     })
 })
 
+describe('parseWorkoutEmail — duration', () => {
+    test('a duration: line in MM:SS is stored as whole seconds', () => {
+        const result = parseWorkoutEmail('duration: 52:30\nBench Press: 135x5', SENT)
+
+        expect(result.durationS).toBe(52 * 60 + 30)
+        expect(result.warnings).toEqual([])
+        expect(firstExercise(result).name).toBe('Bench Press')
+    })
+
+    test('an H:MM:SS duration supports workouts over an hour', () => {
+        const result = parseWorkoutEmail('duration: 1:15:00\nBench Press: 135x5', SENT)
+
+        expect(result.durationS).toBe(3600 + 15 * 60)
+        expect(result.warnings).toEqual([])
+    })
+
+    test('minutes above 59 are allowed in the MM:SS form', () => {
+        const result = parseWorkoutEmail('duration: 75:00\nBench Press: 135x5', SENT)
+
+        expect(result.durationS).toBe(75 * 60)
+        expect(result.warnings).toEqual([])
+    })
+
+    test('no duration line stores null without a warning', () => {
+        const result = parseWorkoutEmail('Bench Press: 135x5', SENT)
+
+        expect(result.durationS).toBeNull()
+        expect(result.warnings).toEqual([])
+    })
+
+    test('a bare number is rejected because its unit is ambiguous', () => {
+        const result = parseWorkoutEmail('duration: 52\nBench Press: 135x5', SENT)
+
+        expect(result.durationS).toBeNull()
+        expect(result.warnings).toHaveLength(1)
+        expect(result.warnings[0]).toContain('duration')
+    })
+
+    test('out-of-range seconds warn and store null', () => {
+        const result = parseWorkoutEmail('duration: 52:99\nBench Press: 135x5', SENT)
+
+        expect(result.durationS).toBeNull()
+        expect(result.warnings).toHaveLength(1)
+    })
+
+    test('out-of-range minutes in H:MM:SS warn and store null', () => {
+        const result = parseWorkoutEmail('duration: 1:75:00\nBench Press: 135x5', SENT)
+
+        expect(result.durationS).toBeNull()
+        expect(result.warnings).toHaveLength(1)
+    })
+
+    test('a zero duration warns and stores null', () => {
+        const result = parseWorkoutEmail('duration: 0:00\nBench Press: 135x5', SENT)
+
+        expect(result.durationS).toBeNull()
+        expect(result.warnings).toHaveLength(1)
+        expect(result.warnings[0]).toContain('greater than zero')
+    })
+
+    test('the duration header is case-insensitive and lives alongside other headers', () => {
+        const body = [
+            'date: 2026-10-10',
+            'week: 3',
+            'routine: arms b',
+            'DURATION: 48:05',
+            'note: time constrained',
+            '',
+            'Bench Press: 135x5',
+        ].join('\n')
+
+        const result = parseWorkoutEmail(body, SENT)
+
+        expect(result.durationS).toBe(48 * 60 + 5)
+        expect(result.date).toBe('2026-10-10')
+        expect(result.week).toBe(3)
+        expect(result.routine).toBe('Arms B')
+        expect(result.note).toBe('time constrained')
+        expect(result.warnings).toEqual([])
+    })
+})
+
 describe('parseWorkoutEmail — full realistic email', () => {
     test('parses a complete multi-line session end to end', () => {
         const body = [
             'date: 2026-10-10',
             'week: 3',
+            'duration: 52:30',
             '',
             'Bench Press: 135x5, 135x5, 145x3',
             'BB Incline Press: 120x15, 130x12, 140x10',
@@ -299,6 +382,7 @@ describe('parseWorkoutEmail — full realistic email', () => {
 
         expect(result.date).toBe('2026-10-10')
         expect(result.week).toBe(3)
+        expect(result.durationS).toBe(52 * 60 + 30)
         expect(result.warnings).toEqual([])
         expect(result.exercises.map(e => e.name)).toEqual([
             'Bench Press',

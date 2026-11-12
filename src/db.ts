@@ -29,6 +29,7 @@ export function initSchema(db: Database): void {
             week       INTEGER,
             routine    TEXT,
             note       TEXT,
+            duration_s INTEGER,
             source_msg TEXT
         )
     `)
@@ -45,6 +46,13 @@ export function initSchema(db: Database): void {
     const sessionColumns = db.query('PRAGMA table_info(sessions)').all() as { name: string }[]
     if (!sessionColumns.map(column => column.name).includes('routine')) {
         db.run('ALTER TABLE sessions ADD COLUMN routine TEXT')
+    }
+
+    // ADR-0012: sessions can carry an elapsed duration, typed as MM:SS/H:MM:SS
+    // on the capture email and stored as whole seconds. Pre-existing databases
+    // need the column too; no backfill, so historical rows stay NULL.
+    if (!sessionColumns.map(column => column.name).includes('duration_s')) {
+        db.run('ALTER TABLE sessions ADD COLUMN duration_s INTEGER')
     }
 
     db.run(`
@@ -136,9 +144,16 @@ export function saveSession(
     const write = db.transaction(() => {
         const sessionResult = db
             .query(
-                'INSERT INTO sessions (date, week, routine, note, source_msg) VALUES (?1, ?2, ?3, ?4, ?5)'
+                'INSERT INTO sessions (date, week, routine, note, duration_s, source_msg) VALUES (?1, ?2, ?3, ?4, ?5, ?6)'
             )
-            .run(session.date, session.week, session.routine, session.note, sourceMsg)
+            .run(
+                session.date,
+                session.week,
+                session.routine,
+                session.note,
+                session.durationS,
+                sourceMsg
+            )
         const sessionId = Number(sessionResult.lastInsertRowid)
 
         for (const exercise of session.exercises) {

@@ -32,6 +32,10 @@ _Avoid_: Weight entry, measurement, bodyweight (reserved for unloaded sets).
 Free-text annotation on a Session, captured via an optional `note:` line and stored with the session. Used to record context that the sets alone don't show — e.g. a session cut short for time, or an exercise substituted out. Does not affect the Session's identity or how its sets are analysed.
 _Avoid_: Comment, remark, memo.
 
+**Session duration**:
+Elapsed wall-clock time of a Session from start to finish, including rest, captured via an optional `duration:` line as `MM:SS` (or `H:MM:SS` past an hour) and stored as whole seconds. Null for sessions where it was not recorded; there is no backfill. It describes how long the visit took, not how much active work was performed.
+_Avoid_: Workout time, active time, elapsed time (prefer the full term).
+
 **Week**:
 The position (an integer, 1–6 expected) within the repeating training cycle, recorded per session via an optional `week:` line. It exists so progress analysis can account for lower numbers in high-volume weeks being a function of the training structure, not reduced strength.
 _Avoid_: Phase, cycle, block.

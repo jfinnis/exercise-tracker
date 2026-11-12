@@ -23,6 +23,7 @@ export interface ParsedSession {
     week: number | null
     routine: string | null
     note: string | null
+    durationS: number | null
     exercises: ParsedExercise[]
     jogs: ParsedJog[]
     warnings: string[]
@@ -37,6 +38,7 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
     let week: number | null = null
     let routine: string | null = null
     let note: string | null = null
+    let durationS: number | null = null
 
     for (const rawLine of body.split('\n')) {
         const line = rawLine.trim()
@@ -101,6 +103,18 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
             continue
         }
 
+        if (name.toLowerCase() === 'duration') {
+            const parsed = parseClockDuration(rest)
+            if (parsed === null) {
+                warnings.push(`could not parse duration "${rest}"; expected MM:SS or H:MM:SS`)
+            } else if (parsed <= 0) {
+                warnings.push('duration must be greater than zero; ignoring it')
+            } else {
+                durationS = parsed
+            }
+            continue
+        }
+
         if (name.toLowerCase() === 'jog') {
             const full = rest.match(/^([\d.]+)\s*m\s+in\s+(\d+):(\d{2})$/i)
             if (full) {
@@ -146,6 +160,7 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
         week,
         routine,
         note,
+        durationS,
         exercises,
         jogs,
         warnings,
@@ -154,6 +169,28 @@ export function parseWorkoutEmail(body: string, sentDate: Date): ParsedSession {
 
 function isoDate(d: Date): string {
     return d.toISOString().slice(0, 10)
+}
+
+/**
+ * Parse an elapsed duration typed as `MM:SS` or `H:MM:SS` into seconds.
+ * Returns null when the shape is wrong or its minute/second fields overflow.
+ */
+function parseClockDuration(text: string): number | null {
+    const hms = text.match(/^(\d+):(\d{2}):(\d{2})$/)
+    if (hms) {
+        const [, hours, mins, secs] = hms
+        if (Number(mins) >= 60 || Number(secs) >= 60) return null
+        return Number(hours) * 3600 + Number(mins) * 60 + Number(secs)
+    }
+
+    const mmss = text.match(/^(\d+):(\d{2})$/)
+    if (mmss) {
+        const [, mins, secs] = mmss
+        if (Number(secs) >= 60) return null
+        return Number(mins) * 60 + Number(secs)
+    }
+
+    return null
 }
 
 /**

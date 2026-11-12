@@ -43,11 +43,12 @@ describe('initSchema — tables', () => {
 })
 
 describe('initSchema — sessions columns', () => {
-    test('has id, date, week, note, source_msg with the right nullability', () => {
+    test('has id, date, week, note, duration_s, source_msg with the right nullability', () => {
         const db = freshDb()
         const cols = columns(db, 'sessions')
         expect([...cols.keys()].sort()).toEqual([
             'date',
+            'duration_s',
             'id',
             'note',
             'routine',
@@ -58,6 +59,7 @@ describe('initSchema — sessions columns', () => {
         expect(cols.get('week')?.notnull).toBe(0)
         expect(cols.get('routine')?.notnull).toBe(0)
         expect(cols.get('note')?.notnull).toBe(0)
+        expect(cols.get('duration_s')?.notnull).toBe(0)
         expect(cols.get('source_msg')?.notnull).toBe(0)
         db.close()
     })
@@ -202,6 +204,7 @@ function parsedSession(overrides: Partial<ParsedSession> = {}): ParsedSession {
         week: 1,
         routine: null,
         note: null,
+        durationS: null,
         exercises: [],
         jogs: [],
         warnings: [],
@@ -225,10 +228,41 @@ describe('initSchema — routine column migration (ADR-0008)', () => {
 
         expect(() => initSchema(db)).not.toThrow()
         expect(columns(db, 'sessions').has('routine')).toBe(true)
+        expect(columns(db, 'sessions').has('duration_s')).toBe(true)
         const row = db.query('SELECT routine FROM sessions WHERE date = ?1').get('2026-10-19') as {
             routine: string | null
         }
         expect(row.routine).toBeNull()
+        // and it is idempotent
+        expect(() => initSchema(db)).not.toThrow()
+        db.close()
+    })
+})
+
+describe('initSchema — duration column migration (ADR-0012)', () => {
+    test('a pre-duration schema database gains the nullable column on init, data intact', () => {
+        const db = openDatabase(':memory:')
+        // The schema as it existed just before duration: routine present, duration_s absent.
+        db.run(`
+            CREATE TABLE sessions (
+                id         INTEGER PRIMARY KEY,
+                date       TEXT NOT NULL,
+                week       INTEGER,
+                routine    TEXT,
+                note       TEXT,
+                source_msg TEXT
+            )
+        `)
+        db.run("INSERT INTO sessions (date) VALUES ('2026-11-12')")
+
+        expect(() => initSchema(db)).not.toThrow()
+        expect(columns(db, 'sessions').has('duration_s')).toBe(true)
+        const row = db
+            .query('SELECT duration_s FROM sessions WHERE date = ?1')
+            .get('2026-11-12') as {
+            duration_s: number | null
+        }
+        expect(row.duration_s).toBeNull()
         // and it is idempotent
         expect(() => initSchema(db)).not.toThrow()
         db.close()
@@ -255,16 +289,26 @@ describe('saveSession', () => {
         )
 
         const sessions = db
-            .query('SELECT date, week, routine, note, source_msg FROM sessions WHERE id = ?1')
+            .query(
+                'SELECT date, week, routine, note, duration_s, source_msg FROM sessions WHERE id = ?1'
+            )
             .all(id) as {
             date: string
             week: number | null
             routine: string | null
             note: string | null
+            duration_s: number | null
             source_msg: string | null
         }[]
         expect(sessions).toEqual([
-            { date: '2024-09-06', week: 1, routine: null, note: null, source_msg: '<msg-1@mail>' },
+            {
+                date: '2024-09-06',
+                week: 1,
+                routine: null,
+                note: null,
+                duration_s: null,
+                source_msg: '<msg-1@mail>',
+            },
         ])
         const sets = db
             .query(
@@ -280,6 +324,17 @@ describe('saveSession', () => {
             { position: 1, weight: 30, is_bodyweight: 0, reps: 20 },
             { position: 2, weight: 30, is_bodyweight: 0, reps: 20 },
         ])
+        db.close()
+    })
+
+    test('persists the session duration in whole seconds', () => {
+        const db = freshDb()
+        const id = saveSession(db, parsedSession({ durationS: 52 * 60 + 30 }), null)
+
+        const row = db.query('SELECT duration_s FROM sessions WHERE id = ?1').get(id) as {
+            duration_s: number | null
+        }
+        expect(row.duration_s).toBe(3150)
         db.close()
     })
 

@@ -36,6 +36,7 @@ Rules:
   - `week: 3` — the training-cycle week (1–6 expected).
   - `routine: arms b` — which of the six Program routines this session was (Arms A, Arms B, Legs A, Arms C, Arms D, Legs B — case-insensitive). Unknown names are stored as typed but warn (ADR-0008).
   - `note: time constrained` — a free-text note for this session (e.g. why it was shorter or different from the plan).
+  - `duration: 52:30` — elapsed wall-clock time from start to finish, including rest, as `MM:SS` (or `H:MM:SS` past an hour). Read it straight off a stopwatch; no unit conversion.
 
 Notes:
 

@@ -59,6 +59,7 @@ function session(overrides: Partial<ParsedSession> = {}): ParsedSession {
         week: null,
         routine: null,
         note: null,
+        durationS: null,
         exercises: [],
         jogs: [],
         warnings: [],
@@ -155,6 +156,18 @@ describe('formatSession', () => {
         expect(text).toContain('Jog')
         expect(text).toContain('25:00')
         expect(text.toLowerCase()).not.toContain('null')
+    })
+
+    test('renders the session duration in MM:SS', () => {
+        const text = formatSession(session({ durationS: 52 * 60 + 30 }))
+
+        expect(text).toContain('duration: 52:30')
+    })
+
+    test('renders a duration over an hour as H:MM:SS', () => {
+        const text = formatSession(session({ durationS: 3600 + 15 * 60 }))
+
+        expect(text).toContain('duration: 1:15:00')
     })
 
     test('renders the session note when present', () => {
@@ -305,6 +318,22 @@ describe('ingestCommit', () => {
             source_msg: string | null
         }
         expect(row.source_msg).toBeNull()
+        db.close()
+    })
+
+    test('stores a duration: header in the sessions table', async () => {
+        const db = freshDb()
+        const client = fakeClient([
+            message(1, 'duration: 48:05\nBench Press: 135x5', new Date('2026-10-10T18:00:00Z')),
+        ])
+
+        const result = await ingestCommit(client, db)
+
+        expect(result).toEqual({ committed: true, count: 1 })
+        const row = db.query('SELECT duration_s FROM sessions').get() as {
+            duration_s: number | null
+        }
+        expect(row.duration_s).toBe(48 * 60 + 5)
         db.close()
     })
 

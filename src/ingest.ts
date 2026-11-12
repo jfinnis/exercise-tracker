@@ -32,6 +32,15 @@ function formatSet(set: ParsedSession['exercises'][number]['sets'][number]): str
     return set.reps === 1 ? weight : `${weight} x ${set.reps}`
 }
 
+/** Render a whole-second duration as `MM:SS`, or `H:MM:SS` when it reaches an hour. */
+function formatDuration(seconds: number): string {
+    const hours = Math.floor(seconds / 3600)
+    const mins = Math.floor((seconds % 3600) / 60)
+    const secs = String(seconds % 60).padStart(2, '0')
+    if (hours > 0) return `${hours}:${String(mins).padStart(2, '0')}:${secs}`
+    return `${mins}:${secs}`
+}
+
 /** Render one parsed session as a human-readable dry-run summary. */
 export function formatSession(session: ParsedSession): string {
     const lines: string[] = []
@@ -40,6 +49,7 @@ export function formatSession(session: ParsedSession): string {
     if (session.week !== null) context.push(`week ${session.week}`)
     if (session.routine !== null) context.push(`routine ${session.routine}`)
     lines.push(`${session.date}${context.length > 0 ? `  (${context.join(', ')})` : ''}`)
+    if (session.durationS !== null) lines.push(`  duration: ${formatDuration(session.durationS)}`)
     if (session.note) lines.push(`  note: ${session.note}`)
 
     for (const exercise of session.exercises) {
