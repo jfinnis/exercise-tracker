@@ -23,13 +23,13 @@ export type CommitResult =
     | { committed: false; items: IngestItem[] }
 
 /**
- * Render one set as `weight x reps`, or just the bare weight when it is a single
- * rep (the ADR-0005 shorthand: `60` is one 60-unit effort, not `60 x 1`).
+ * Render one set as `weightxreps`, or just the bare weight when it is a single
+ * rep (the ADR-0005 shorthand: `60` is one 60-unit effort, not `60x1`).
  * Bodyweight renders as `bw`.
  */
 function formatSet(set: ParsedSession['exercises'][number]['sets'][number]): string {
     const weight = set.isBodyweight ? 'bw' : String(set.weight)
-    return set.reps === 1 ? weight : `${weight} x ${set.reps}`
+    return set.reps === 1 ? weight : `${weight}x${set.reps}`
 }
 
 /** Render a whole-second duration as `MM:SS`, or `H:MM:SS` when it reaches an hour. */
@@ -52,18 +52,42 @@ export function formatSession(session: ParsedSession): string {
     if (session.durationS !== null) lines.push(`  duration: ${formatDuration(session.durationS)}`)
     if (session.note) lines.push(`  note: ${session.note}`)
 
-    for (const exercise of session.exercises) {
-        const sets = exercise.sets.map(formatSet).join(', ')
-        lines.push(`  ${exercise.name}: ${sets}`)
-    }
+    // Align every entry's values in one column so weights/reps are easy to scan
+    // down the list; exercise and jog labels all share the widest label's width.
+    // Within the value column, each set position gets its own width so the first
+    // set of every exercise lines up, then the second set, and so on.
+    const exerciseRows = session.exercises.map(exercise => exercise.sets.map(formatSet))
+    const columnCount = Math.max(0, ...exerciseRows.map(row => row.length))
+    const columnWidths = Array.from({ length: columnCount }, (_, column) =>
+        Math.max(0, ...exerciseRows.map(row => row[column]?.length ?? 0))
+    )
+
+    const entries: { label: string; value: string }[] = session.exercises.map(
+        (exercise, rowIndex) => {
+            const tokens = exerciseRows[rowIndex] ?? []
+            const value = tokens
+                .map((token, column) =>
+                    column === tokens.length - 1
+                        ? token
+                        : `${token},`.padEnd((columnWidths[column] ?? 0) + 2)
+                )
+                .join('')
+            return { label: `${exercise.name}:`, value }
+        }
+    )
 
     for (const jog of session.jogs) {
         const mins = Math.floor(jog.durationS / 60)
         const secs = String(jog.durationS % 60).padStart(2, '0')
-        if (jog.distanceMi === null) {
-            lines.push(`  Jog: ${mins}:${secs}`)
-        } else {
-            lines.push(`  Jog: ${jog.distanceMi}mi in ${mins}:${secs}`)
+        const value =
+            jog.distanceMi === null ? `${mins}:${secs}` : `${jog.distanceMi}mi in ${mins}:${secs}`
+        entries.push({ label: 'Jog:', value })
+    }
+
+    if (entries.length > 0) {
+        const labelWidth = Math.max(...entries.map(entry => entry.label.length))
+        for (const entry of entries) {
+            lines.push(`  ${entry.label.padEnd(labelWidth)} ${entry.value}`)
         }
     }
 

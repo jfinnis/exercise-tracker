@@ -158,6 +158,62 @@ describe('formatSession', () => {
         expect(text.toLowerCase()).not.toContain('null')
     })
 
+    test('aligns exercise and jog values in one column', () => {
+        const text = formatSession(
+            session({
+                exercises: [
+                    {
+                        name: 'Bench Press',
+                        sets: [{ position: 1, weight: 135, isBodyweight: false, reps: 5 }],
+                    },
+                    {
+                        name: 'BB Incline Press',
+                        sets: [{ position: 1, weight: 120, isBodyweight: false, reps: 15 }],
+                    },
+                ],
+                jogs: [{ distanceMi: 3.1, durationS: 1680 }],
+            })
+        )
+
+        expect(text.split('\n')).toEqual([
+            '2026-10-10',
+            '  Bench Press:      135x5',
+            '  BB Incline Press: 120x15',
+            '  Jog:              3.1mi in 28:00',
+        ])
+    })
+
+    test('aligns each set position across exercises', () => {
+        const text = formatSession(
+            session({
+                exercises: [
+                    {
+                        name: 'Bench Press',
+                        sets: [
+                            { position: 1, weight: 50, isBodyweight: false, reps: 8 },
+                            { position: 2, weight: 50, isBodyweight: false, reps: 8 },
+                            { position: 3, weight: 50, isBodyweight: false, reps: 8 },
+                        ],
+                    },
+                    {
+                        name: 'Pushup',
+                        sets: [
+                            { position: 1, weight: 10, isBodyweight: false, reps: 1 },
+                            { position: 2, weight: 10, isBodyweight: false, reps: 1 },
+                            { position: 3, weight: 10, isBodyweight: false, reps: 1 },
+                        ],
+                    },
+                ],
+            })
+        )
+
+        expect(text.split('\n')).toEqual([
+            '2026-10-10',
+            '  Bench Press: 50x8, 50x8, 50x8',
+            '  Pushup:      10,   10,   10',
+        ])
+    })
+
     test('renders the session duration in MM:SS', () => {
         const text = formatSession(session({ durationS: 52 * 60 + 30 }))
 
