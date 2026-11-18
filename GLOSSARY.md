@@ -33,7 +33,7 @@ Free-text annotation on a Session, captured via an optional `note:` line and sto
 _Avoid_: Comment, remark, memo.
 
 **Session duration**:
-Elapsed wall-clock time of a Session from start to finish, including rest, captured via an optional `duration:` line as `MM:SS` (or `H:MM:SS` past an hour) and stored as whole seconds. Null for sessions where it was not recorded; there is no backfill. It describes how long the visit took, not how much active work was performed.
+Elapsed time of a Session from start to finish, including rest between sets but excluding explicit pauses (e.g. a phone call or bathroom break in a Guided session), captured via an optional `duration:` line as `MM:SS` (or `H:MM:SS` past an hour) and stored as whole seconds. Null for sessions where it was not recorded; there is no backfill. It describes how long the visit took, not how much active work was performed.
 _Avoid_: Workout time, active time, elapsed time (prefer the full term).
 
 **Week**:
@@ -45,12 +45,20 @@ The workout plan the tracker is built around: an indefinitely repeating 14-day c
 _Avoid_: Plan, book, workout type.
 
 **Routine**:
-One planned workout day inside the Program: an ordered list of superset groups (exercises, sets, reps, respective rests) whose volume follows the current Period, named per session via an optional `routine:` label. Six per cycle — Arms A, Arms B, Legs A, Arms C, Arms D, Legs B.
+One planned workout day inside the Program: an ordered list of superset groups (exercises, sets, rep range, respective rests) whose volume follows the current Period, named per session via an optional `routine:` label. Six per cycle — Arms A, Arms B, Legs A, Arms C, Arms D, Legs B.
 _Avoid_: Workout type, workout, day template.
 
 **Period**:
-A two-week span of the Program carrying one volume prescription: Period A (weeks 1–2), Period B (weeks 3–4), Period C (weeks 5–6). Exercise names never change across Periods; only sets, reps, and rest change.
+A two-week span of the Program carrying one volume prescription: Period A (weeks 1–2, 3×13–15), Period B (weeks 3–4, 4×10–12), Period C (weeks 5–6, 5×8–10). Exercise names never change across Periods; only sets, rep range, and rest change.
 _Avoid_: Cycle, block, phase, stage.
+
+**Rep range**:
+The prescribed minimum and maximum reps per set for a Period (13–15 in Period A, 10–12 in Period B, 8–10 in Period C). New sets prefill the top of the range; finishing a set inside or above the range holds the weight on the next set, while falling below the minimum drops the next set by one Increment.
+_Avoid_: Target reps, rep goal.
+
+**Increment**:
+The weight step (in lbs) by which an exercise moves up or down in a single adjustment — 5 lb by default, overridden for exercises whose equipment dictates a different step (e.g. machine stacks). Lives as typed data in the repo alongside the Program.
+_Avoid_: Unit, step, plate, delta.
 
 **Ingest**:
 The deliberate CLI step, run later at the laptop, that reads unprocessed capture emails, parses them, and (on `--commit`) writes sessions to the database. Dry-run by default. Capture (sending) and ingest (parsing) are separate acts in time and place.
@@ -63,3 +71,11 @@ _Avoid_: Preview, test mode.
 **Capture draft**:
 A pre-filled capture email that `next --draft` appends to the capture account's Gmail Drafts over IMAP: the subject carries week, Routine, and the Period's sets×reps; the body labels `week:` and `routine:` and lists one `Exercise:` line per prescribed exercise in order. The previous workout labeled with the same Routine anchors each weighted line's opening set (`Name: 165x` — the trailing `x` awaits only the reps); bodyweight and substituted-away lines stay bare. At the gym the user types the reps, edits numbers that no longer fit, then sends it — from that point it is an ordinary capture email keyed to its send date. Lives only as a Gmail draft; the CLI never deletes one.
 _Avoid_: Template, skeleton, boilerplate.
+
+**Guided session**:
+An interactive, one-set-at-a-time walkthrough of the next Routine on the phone: it steps through the Period's superset groups in circuit order, times the Session duration (with pause) and informational rest countdowns, prefills each set's weight and reps from the Snapshot and the preceding set, and at finish composes a capture email handed to the phone's mail app to send. A client of the capture email grammar, never a direct write path to the database.
+_Avoid_: Live workout, workout runner, app session.
+
+**Snapshot**:
+The read-only bundle published by `next --app` from the laptop before a gym visit: the derived next Routine and week/Period, the Program and per-exercise metadata, and the most recent performed sets per exercise used to anchor opening weights and display "last time" context. Carries no body-weight data and no mail credentials.
+_Avoid_: Sync payload, state dump, export.

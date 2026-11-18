@@ -21,7 +21,15 @@ export interface SupersetGroup {
     exercises: string[]
     /** Rounds through the group. */
     sets: number
-    /** Reps per exercise per round. */
+    /**
+     * The bottom of the Period's rep range (ADR-0014). A completed weighted set
+     * below this drops the next set by one Increment.
+     */
+    repsMin: number
+    /**
+     * The top of the Period's rep range — the number the CLI prints and the
+     * Guided session prefills, so `next`/`next --draft` output stays unchanged.
+     */
     reps: number
     /** Seconds between the exercises inside one round; 0 = back-to-back. */
     restBetweenExercises: number
@@ -62,19 +70,29 @@ export function periodForWeek(week: number): Period | null {
 
 /**
  * The volume ramp, confirmed against the user's own performed history:
- * - Period A = 3 x 15, 60s between exercises and between rounds (weeks 1–2,
+ * - Period A = 3 x 13–15, 60s between exercises and between rounds (weeks 1–2,
  *   2026-09-27 → 10-08: every exercise at 3 sets targeting 15 reps).
- * - Period B = 4 x 12, no rest between the pair, 60s between rounds (weeks
+ * - Period B = 4 x 10–12, no rest between the pair, 60s between rounds (weeks
  *   3–4, 2026-10-14 → 10-20: every exercise at 4 sets targeting 12 reps).
- * - Period C = 5 x 10, all back-to-back, rest between rounds only.
+ * - Period C = 5 x 8–10, all back-to-back, rest between rounds only.
  *   The 60s round rest is the user-accepted value (rest is shown by `next`,
  *   never captured, so there is nothing to reconcile in history).
+ *
+ * `reps` is the top of each range and is what the CLI prints; `repsMin` is the
+ * bottom and exists only for the Guided session's drop rule (ADR-0014).
  */
 function prescription(pairs: [string, string][]): Record<Period, SupersetGroup[]> {
-    const pairGroups = (sets: number, reps: number, restIn: number, restRound: number) =>
+    const pairGroups = (
+        sets: number,
+        repsMin: number,
+        reps: number,
+        restIn: number,
+        restRound: number
+    ) =>
         pairs.map(([a, b]) => ({
             exercises: [a, b],
             sets,
+            repsMin,
             reps,
             restBetweenExercises: restIn,
             restBetweenRounds: restRound,
@@ -82,15 +100,16 @@ function prescription(pairs: [string, string][]): Record<Period, SupersetGroup[]
 
     return {
         // Period A: 4 blocks of 2, repping ex1 → 60s → ex2 → 60s → round 2.
-        A: pairGroups(3, 15, 60, 60),
+        A: pairGroups(3, 13, 15, 60, 60),
         // Period B: same blocks, no rest between the pair, 60s between rounds.
-        B: pairGroups(4, 12, 0, 60),
+        B: pairGroups(4, 10, 12, 0, 60),
         // Period C: 2 blocks of 4 (the typed pairs merged in order), all
         // back-to-back, rest between rounds.
         C: [
             {
                 exercises: pairs.slice(0, 2).flat(),
                 sets: 5,
+                repsMin: 8,
                 reps: 10,
                 restBetweenExercises: 0,
                 restBetweenRounds: 60,
@@ -98,6 +117,7 @@ function prescription(pairs: [string, string][]): Record<Period, SupersetGroup[]
             {
                 exercises: pairs.slice(2).flat(),
                 sets: 5,
+                repsMin: 8,
                 reps: 10,
                 restBetweenExercises: 0,
                 restBetweenRounds: 60,
