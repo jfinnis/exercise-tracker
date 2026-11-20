@@ -12,6 +12,10 @@ Commands:
                     labels and one Exercise line per prescribed exercise, with each
                     weighted open prefilled from your last matching workout (165x).
                     Open it on the phone at the gym, type the reps after each x, send.
+  next --app        Also publish the Guided session app: writes the Snapshot to
+                    app/dist/snapshot.json and deploys app/dist to Cloudflare Pages.
+                    Requires CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and
+                    PAGES_PROJECT in .env. The deployed URL stays secret.
   next --week 2     Force the week until capture labels catch up.
   next --routine "legs a" --week 5   Print one Routine's prescription directly.
   weight 245        Record today's body weight (lbs) in the database.

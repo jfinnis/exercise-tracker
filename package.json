@@ -23,7 +23,8 @@
     "devDependencies": {
         "@biomejs/biome": "2.3.15",
         "@types/bun": "latest",
-        "@types/mailparser": "3.9.0"
+        "@types/mailparser": "3.9.0",
+        "wrangler": "4.160.1"
     },
     "peerDependencies": {
         "typescript": "^5"

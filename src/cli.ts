@@ -12,6 +12,15 @@ import {
     previousFirstSets,
 } from './next-draft.ts'
 import { type RoutineName, routineByName } from './program/program.ts'
+import {
+    DEFAULT_DIST_DIR,
+    type DeployOutcome,
+    deployDist,
+    type PublishConfig,
+    publishConfigFromEnv,
+    writeSnapshot,
+} from './publish.ts'
+import { buildSnapshot, serializeSnapshot } from './snapshot.ts'
 import { usage } from './usage.ts'
 import {
     DEFAULT_HISTORY_LIMIT,
@@ -271,6 +280,81 @@ export async function runNextDraft(
     return await nextDraftEmit(db, paired.overrides, client)
 }
 
+export interface NextAppDeps {
+    /** Defaults to `process.env`; tests pass a stub so no real credentials are read. */
+    env?: Record<string, string | undefined>
+    /** Injectable so the snapshot's `generatedAt` is deterministic in tests. */
+    now?: () => Date
+    distDir?: string
+    deploy?: (config: PublishConfig, distDir: string) => DeployOutcome
+}
+
+/**
+ * `next --app` (ADR-0013): the same derivation as `next`, then the Snapshot is
+ * written into the static app's build directory and that directory is deployed
+ * to Cloudflare Pages. This is the only `next` path with a side effect outside
+ * the database, and the database is still only read.
+ *
+ * A missing Cloudflare env still leaves the snapshot on disk: the artifact is
+ * useful locally and the error names every missing key.
+ */
+export function runNextApp(db: Database, args: string[], deps: NextAppDeps = {}): ExitCode {
+    const parsed = parseNextArgs(args)
+    if (parsed.error !== undefined) {
+        process.stderr.write(`next: ${parsed.error}\n`)
+        return 1
+    }
+    const paired = nextOverridesFrom(parsed)
+    if (paired.error !== undefined) {
+        process.stderr.write(`next: ${paired.error}\n`)
+        return 1
+    }
+
+    const result = nextWorkout(db, paired.overrides)
+    if (result.kind !== 'next') {
+        // Nothing derivable means nothing to walk through at the gym. Plain
+        // `next` prints exit-0 guidance; here the publish did not happen.
+        emit(result)
+        process.stderr.write('\nnext --app: nothing to publish — the position is not derivable.\n')
+        return 1
+    }
+
+    const generatedAt = (deps.now ?? (() => new Date()))().toISOString()
+    const snapshot = buildSnapshot(db, result, generatedAt)
+    const distDir = deps.distDir ?? DEFAULT_DIST_DIR
+    const path = writeSnapshot(distDir, serializeSnapshot(snapshot))
+
+    process.stdout.write(`${formatNext(result)}\n\n`)
+    process.stdout.write(
+        `Snapshot ${path} — ${Object.keys(snapshot.anchors).length}/${snapshot.catalog.length} exercises anchored, generated ${snapshot.generatedAt}\n`
+    )
+
+    const config = publishConfigFromEnv(deps.env ?? process.env)
+    if (config.error !== undefined) {
+        process.stderr.write(`next --app: ${config.error}\n`)
+        process.stderr.write('Snapshot is on disk; fix the env and re-run to publish.\n')
+        return 1
+    }
+
+    const deployed = (deps.deploy ?? deployDist)(config.config, distDir)
+    if (!deployed.ok) {
+        const reason = deployed.error === undefined ? 'deploy failed' : deployed.error
+        process.stderr.write(`next --app: ${reason}\n`)
+        if (deployed.output.trim() !== '') {
+            process.stderr.write(`${deployed.output.trim()}\n`)
+        }
+        return 1
+    }
+
+    process.stdout.write(
+        deployed.url === null ? '\nPublished.\n' : `\nPublished: ${deployed.url}\n`
+    )
+    process.stdout.write(
+        'Open it on the phone; install to the home screen for fullscreen and offline use.\n'
+    )
+    return 0
+}
+
 /** Route `ingest` to dry-run (default) or commit (`--commit`). */
 async function runIngest(argv: string[]): Promise<ExitCode> {
     return argv.includes('--commit') ? await runCommit() : await runDryRun()
@@ -323,11 +407,23 @@ export async function run(argv: string[]): Promise<ExitCode> {
             const db = openDatabase(DEFAULT_DB_PATH)
             initSchema(db)
             try {
-                // `--draft` routes to the async draft path (ADR-0010); it is a
-                // boolean flag, so stripping it before parsing is safe even in
-                // an argument list of any shape.
+                // `--draft` and `--app` route to their own paths; both are
+                // boolean flags, so stripping them before parsing is safe in an
+                // argument list of any shape.
                 const rest = argv.slice(1)
-                if (rest.includes('--draft')) {
+                const wantsDraft = rest.includes('--draft')
+                const wantsApp = rest.includes('--app')
+                if (wantsDraft && wantsApp) {
+                    process.stderr.write('next: choose one of --draft or --app\n')
+                    return 1
+                }
+                if (wantsApp) {
+                    return runNextApp(
+                        db,
+                        rest.filter(arg => arg !== '--app')
+                    )
+                }
+                if (wantsDraft) {
                     return await runNextDraft(
                         db,
                         rest.filter(arg => arg !== '--draft')
