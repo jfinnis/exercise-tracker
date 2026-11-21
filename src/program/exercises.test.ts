@@ -41,7 +41,7 @@ describe('equipmentFor', () => {
             bands: [{ upTo: 50, step: 5 }, { step: 10 }],
         })
         expect(equipmentFor('Tricep Pushdown')).toEqual(equipmentFor('Cable Curl'))
-        expect(equipmentFor('WG Pulldown')).toEqual(equipmentFor('Cable Curl'))
+        expect(equipmentFor('Stand Leg Curl')).toEqual(equipmentFor('Cable Curl'))
         // A cable bar, not a barbell, despite the recorded name.
         expect(equipmentFor('BB Reverse Curl')).toEqual(equipmentFor('Cable Curl'))
     })
@@ -56,9 +56,13 @@ describe('equipmentFor', () => {
         expect(equipmentFor(' calf press ')).toEqual(equipmentFor('Leg Press'))
     })
 
-    test('fixed-step machines ride their own grid', () => {
-        expect(equipmentFor('Stand Leg Curl')).toEqual({ bands: [{ step: 10 }] })
-        expect(equipmentFor('Seated Low Row')).toEqual({ bands: [{ step: 15 }] })
+    test('the pulldown/row machine is 15s throughout, bounded 25–240', () => {
+        expect(equipmentFor('Seated Low Row')).toEqual({
+            min: 25,
+            max: 240,
+            bands: [{ step: 15 }],
+        })
+        expect(equipmentFor('WG Pulldown')).toEqual(equipmentFor('Seated Low Row'))
     })
 
     test('an untracked machine falls back to the default grid', () => {
@@ -114,6 +118,12 @@ describe('stepWeight', () => {
         expect(stepWeight('Cable Curl', 200, 1)).toBe(200)
         expect(stepWeight('Leg Press', 25, -1)).toBe(25)
         expect(stepWeight('Leg Press', 290, 1)).toBe(295)
+    })
+
+    test('the pulldown/row machine clamps at 240', () => {
+        expect(stepWeight('WG Pulldown', 240, 1)).toBe(240)
+        expect(stepWeight('WG Pulldown', 25, -1)).toBe(25)
+        expect(stepWeight('WG Pulldown', 145, 1)).toBe(160)
     })
 
     test('unbounded grids move freely in 5s', () => {

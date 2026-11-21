@@ -42,7 +42,7 @@ const FIVE_LB: Equipment = { bands: [{ step: 5 }] }
 /**
  * The cable stack: 15–50 lb in 5 lb jumps, then 60–200 in 10s. Used by cable
  * curls, cable cross, the cable bar (recorded as "BB Reverse Curl" — a bar on
- * the cables, not a barbell) and the pushdown/kickback/pulldown stations.
+ * the cables, not a barbell), the pushdown/kickback stations, and Stand Leg Curl.
  *
  * Stepping is direction-aware at 50: up goes straight to 60, down goes to 45.
  */
@@ -59,8 +59,12 @@ const LEG_PRESS_MACHINE: Equipment = {
     bands: [{ step: 15 }],
 }
 
-const TEN_LB: Equipment = { bands: [{ step: 10 }] }
-const FIFTEEN_LB: Equipment = { bands: [{ step: 15 }] }
+/** The pulldown/row machine: 25–240 in 15 lb jumps throughout. */
+const PULLDOWN_ROW_MACHINE: Equipment = {
+    min: 25,
+    max: 240,
+    bands: [{ step: 15 }],
+}
 
 /**
  * Timed holds: the "weight" column stores seconds and a set is one rep, so a
@@ -94,11 +98,11 @@ const EQUIPMENT: Record<string, Equipment> = {
     'bb reverse curl': CABLE,
     'tricep pushdown': CABLE,
     'tricep kickback': CABLE,
-    'wg pulldown': CABLE,
+    'stand leg curl': CABLE,
     'leg press': LEG_PRESS_MACHINE,
     'calf press': LEG_PRESS_MACHINE,
-    'stand leg curl': TEN_LB,
-    'seated low row': FIFTEEN_LB,
+    'seated low row': PULLDOWN_ROW_MACHINE,
+    'wg pulldown': PULLDOWN_ROW_MACHINE,
 }
 
 function key(name: string): string {
