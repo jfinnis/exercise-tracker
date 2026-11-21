@@ -1,0 +1,125 @@
+:root {
+    --bg: rgb(11 13 16);
+    --panel: rgb(20 24 30);
+    --panel-2: rgb(28 34 43);
+    --border: rgb(39 47 59);
+    --text: rgb(243 245 248);
+    --muted: rgb(136 147 164);
+    --dim: rgb(85 96 112);
+    --accent: rgb(34 197 94);
+    --amber: rgb(245 158 11);
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+}
+
+* {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    user-select: none;
+    overscroll-behavior: none;
+}
+
+#app {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+    gap: 14px;
+}
+
+.shell-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.shell-title {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.shell-time {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--dim);
+}
+
+.card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.card-label {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.routine-name {
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin: 0;
+}
+
+.meta {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.stale {
+    color: var(--amber);
+}
+
+.shell-note {
+    margin-top: auto;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
+.shell-note code {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 1px 5px;
+}
+
+.error {
+    border-color: var(--amber);
+}
+
+.button {
+    align-self: flex-start;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 14px;
+    font-weight: 600;
+}

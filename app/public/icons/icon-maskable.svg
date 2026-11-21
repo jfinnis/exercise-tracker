@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+    <!-- Full-bleed background; the mark stays inside the 40% safe radius. -->
+    <rect width="512" height="512" fill="#0b0d10"/>
+    <rect x="128" y="240" width="256" height="38" rx="19" fill="#22c55e"/>
+    <rect x="160" y="190" width="46" height="140" rx="14" fill="#22c55e"/>
+    <rect x="306" y="190" width="46" height="140" rx="14" fill="#22c55e"/>
+</svg>

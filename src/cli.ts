@@ -13,6 +13,8 @@ import {
 } from './next-draft.ts'
 import { type RoutineName, routineByName } from './program/program.ts'
 import {
+    type BuildOutcome,
+    buildApp,
     DEFAULT_DIST_DIR,
     type DeployOutcome,
     deployDist,
@@ -286,6 +288,7 @@ export interface NextAppDeps {
     /** Injectable so the snapshot's `generatedAt` is deterministic in tests. */
     now?: () => Date
     distDir?: string
+    build?: () => BuildOutcome
     deploy?: (config: PublishConfig, distDir: string) => DeployOutcome
 }
 
@@ -322,6 +325,19 @@ export function runNextApp(db: Database, args: string[], deps: NextAppDeps = {})
     const generatedAt = (deps.now ?? (() => new Date()))().toISOString()
     const snapshot = buildSnapshot(db, result, generatedAt)
     const distDir = deps.distDir ?? DEFAULT_DIST_DIR
+
+    // Vite empties its outDir, so the build must finish before the snapshot is
+    // written or the deployed site would be missing the data it fetches.
+    const built = (deps.build ?? (() => buildApp()))()
+    if (!built.ok) {
+        const reason = built.error === undefined ? 'build failed' : built.error
+        process.stderr.write(`next --app: ${reason}\n`)
+        if (built.output.trim() !== '') {
+            process.stderr.write(`${built.output.trim()}\n`)
+        }
+        return 1
+    }
+
     const path = writeSnapshot(distDir, serializeSnapshot(snapshot))
 
     process.stdout.write(`${formatNext(result)}\n\n`)

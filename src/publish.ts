@@ -15,6 +15,9 @@ import { join } from 'node:path'
 /** Where the static app is built; ticket 03 owns the shell, this owns the snapshot. */
 export const DEFAULT_DIST_DIR = 'app/dist'
 
+/** The Vite root. */
+export const DEFAULT_APP_DIR = 'app'
+
 /** The file the app fetches at startup. */
 export const SNAPSHOT_FILENAME = 'snapshot.json'
 
@@ -101,6 +104,36 @@ const defaultRunner: CommandRunner = (cmd, env) => {
         exitCode: result.exitCode ?? 1,
         stdout: new TextDecoder().decode(result.stdout),
         stderr: new TextDecoder().decode(result.stderr),
+    }
+}
+
+export interface BuildOutcome {
+    ok: boolean
+    output: string
+    error?: string
+}
+
+/**
+ * Build the static app with the repo-pinned Vite binary. Build output is
+ * `emptyOutDir`, so this must run *before* the snapshot is written.
+ */
+export function buildApp(
+    appDir = DEFAULT_APP_DIR,
+    run: CommandRunner = defaultRunner
+): BuildOutcome {
+    const binary = join(import.meta.dir, '..', 'node_modules', '.bin', 'vite')
+    if (!existsSync(binary)) {
+        return {
+            ok: false,
+            output: '',
+            error: 'vite is not installed — run `bun install`',
+        }
+    }
+    const result = run([binary, 'build', appDir], {})
+    return {
+        ok: result.exitCode === 0,
+        output: `${result.stdout}${result.stderr}`,
+        ...(result.exitCode === 0 ? {} : { error: `vite exited ${result.exitCode}` }),
     }
 }
 

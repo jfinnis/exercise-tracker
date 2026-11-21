@@ -38,6 +38,8 @@ function seedSet(db: Database, sessionId: number, name: string, weight: number):
     ).run(sessionId, exerciseId, weight)
 }
 
+const OK_BUILD = () => ({ ok: true, output: '' })
+
 const ENV = {
     CLOUDFLARE_API_TOKEN: 'token',
     CLOUDFLARE_ACCOUNT_ID: 'account',
@@ -87,6 +89,7 @@ describe('runNextApp', () => {
         const code = runNextApp(seededDb(), [], {
             env: ENV,
             distDir,
+            build: OK_BUILD,
             deploy,
             now: () => new Date('2026-11-19T09:00:00.000Z'),
         })
@@ -110,6 +113,7 @@ describe('runNextApp', () => {
         const code = runNextApp(seededDb(), ['--routine', 'legs a', '--week', '5'], {
             env: ENV,
             distDir,
+            build: OK_BUILD,
             deploy,
         })
         expect(code).toBe(0)
@@ -128,6 +132,7 @@ describe('runNextApp', () => {
         const code = runNextApp(seededDb(), [], {
             env: {},
             distDir,
+            build: OK_BUILD,
             deploy,
             now: () => new Date('2026-11-19T09:00:00.000Z'),
         })
@@ -145,10 +150,24 @@ describe('runNextApp', () => {
         expect(() => readFileSync(join(distDir, SNAPSHOT_FILENAME))).toThrow()
     })
 
+    test('a failing build writes nothing and does not deploy', () => {
+        const distDir = tempDist()
+        const deploy = deployStub()
+        const code = runNextApp(seededDb(), [], {
+            env: ENV,
+            distDir,
+            build: () => ({ ok: false, output: 'boom', error: 'vite exited 1' }),
+            deploy,
+        })
+        expect(code).toBe(1)
+        expect(deploy.calls).toHaveLength(0)
+        expect(() => readFileSync(join(distDir, SNAPSHOT_FILENAME))).toThrow()
+    })
+
     test('reports a failed deploy as a failure', () => {
         const distDir = tempDist()
         const deploy = deployStub({ ok: false, url: null, error: 'wrangler exited 1' })
-        const code = runNextApp(seededDb(), [], { env: ENV, distDir, deploy })
+        const code = runNextApp(seededDb(), [], { env: ENV, distDir, build: OK_BUILD, deploy })
         expect(code).toBe(1)
     })
 
