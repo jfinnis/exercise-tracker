@@ -8,6 +8,61 @@ bun run src/cli.ts ingest --commit   # save in DB
 bun run src/cli.ts next              # what comes next in the Program (read-only)
 ```
 
+## Guided session app (at the gym)
+
+The same capture email, filled one set at a time on the phone, with the workout
+clock, rest countdown and prefilled weights/reps. `next --app` publishes a
+read-only snapshot plus a static PWA to Cloudflare Pages; at the end the app
+hands a finished capture email to Gmail. `ingest` is unchanged, and
+`next --draft` still works as the pure-email fallback.
+
+Before the gym:
+
+```bash
+bun run src/cli.ts next --app   # build, snapshot, deploy; prints the derived workout and URL
+```
+
+On the phone: open the URL once, then Chrome menu → **Add to Home screen** (full
+screen, works offline). At the end of the session: **Open in Gmail** → Send.
+
+### Cloudflare setup (one time, free plan)
+
+Static Pages hosting is free with unmetered requests and bandwidth, and `next
+--app` uploads a pre-built site, so no build minutes are used and no payment
+method is required.
+
+1. Sign up at <https://dash.cloudflare.com> (no card needed for Pages).
+2. Copy your **Account ID**: *Workers & Pages* → *Overview*, in the right sidebar.
+3. Create an **API token**: click your profile → *API Tokens* → *Create Token* →
+   *Create Custom Token*. Give it permission **Account · Cloudflare Pages ·
+   Edit**, scoped to your account, then copy the token (shown once).
+4. Choose an **unguessable project name** such as `w-7f3k9q`. It becomes the
+   public hostname (`https://w-7f3k9q.pages.dev`), so don't use the repo name.
+5. Put all three in `.env` (gitignored, alongside the IMAP credentials):
+
+   ```bash
+   CLOUDFLARE_API_TOKEN=…
+   CLOUDFLARE_ACCOUNT_ID=…
+   PAGES_PROJECT=w-7f3k9q
+   ```
+
+6. Verify the credentials and create the project if needed:
+
+   ```bash
+   bun run cf:check            # reads the token, account and project
+   bun run cf:check --create   # same, creating the project when it's missing
+   ```
+
+7. Publish:
+
+   ```bash
+   bun run src/cli.ts next --app   # prints "Published: https://…pages.dev"
+   ```
+
+The URL is unguessable rather than authenticated: anyone with the link can see
+your exercise weights and session durations (never body weights), and the
+capture address is not published. Treat the URL as the secret it is.
+
 ## Email format
 
 Send a plain-text email (subject ignored) with one exercise per line, each set written as `(weight)x(reps)`:

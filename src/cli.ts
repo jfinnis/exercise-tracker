@@ -359,6 +359,9 @@ export function runNextApp(db: Database, args: string[], deps: NextAppDeps = {})
         if (deployed.output.trim() !== '') {
             process.stderr.write(`${deployed.output.trim()}\n`)
         }
+        process.stderr.write(
+            'Run `bun run cf:check` to verify the token, account and project (or `--create` to make it).\n'
+        )
         return 1
     }
 

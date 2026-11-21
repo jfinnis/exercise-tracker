@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import {
     type CommandOutput,
     type CommandRunner,
+    createPagesProject,
     type DeployOutcome,
     deployDist,
     extractDeployUrl,
@@ -96,6 +97,28 @@ describe('writeSnapshot', () => {
         expect(path).toBe(join(distDir, SNAPSHOT_FILENAME))
         expect(existsSync(path)).toBe(true)
         expect(readFileSync(path, 'utf8')).toBe('{}\n')
+    })
+})
+
+describe('createPagesProject', () => {
+    test('creates the project with the production branch and credentials', () => {
+        const run = fakeRunner()
+        const result = createPagesProject(config, run)
+        expect(result.ok).toBe(true)
+        const call = run.calls[0]
+        if (call === undefined) throw new Error('runner was not called')
+        expect(call.cmd.slice(1, 4)).toEqual(['pages', 'project', 'create'])
+        expect(call.cmd).toContain('w-7f3k9q')
+        expect(call.cmd).toContain('--production-branch')
+        expect(call.env.CLOUDFLARE_API_TOKEN).toBe('token-123')
+    })
+
+    test('surfaces a failing creation', () => {
+        const run = fakeRunner({ exitCode: 1, stderr: 'project already exists' })
+        const result = createPagesProject(config, run)
+        expect(result.ok).toBe(false)
+        expect(result.error).toContain('exited 1')
+        expect(result.output).toContain('already exists')
     })
 })
 

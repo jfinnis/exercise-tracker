@@ -61,7 +61,7 @@ export function publishConfigFromEnv(
     })
     if (missing.length > 0) {
         return {
-            error: `missing ${missing.join(', ')} — set them in .env (see README)`,
+            error: `missing ${missing.join(', ')} — set them in .env and see "Cloudflare setup" in README`,
         }
     }
     return {
@@ -138,9 +138,36 @@ export function buildApp(
 }
 
 /**
- * Upload the built static directory (snapshot plus, once ticket 03 lands, the
- * app shell) to the Pages project. `--commit-dirty=true` keeps wrangler from
- * prompting about jj's working-copy state.
+ * Create the Pages project once (wrangler does not auto-create when its stdin
+ * is not a terminal, so `next --app` cannot do it implicitly). Uses the same
+ * pinned binary and the same credential passing as `deployDist`.
+ */
+export function createPagesProject(
+    config: PublishConfig,
+    run: CommandRunner = defaultRunner
+): { ok: boolean; output: string; error?: string } {
+    const binary = wranglerBinary()
+    if (!existsSync(binary)) {
+        return { ok: false, output: '', error: 'wrangler is not installed — run `bun install`' }
+    }
+    const result = run(
+        [binary, 'pages', 'project', 'create', config.project, '--production-branch', 'main'],
+        {
+            CLOUDFLARE_API_TOKEN: config.apiToken,
+            CLOUDFLARE_ACCOUNT_ID: config.accountId,
+        }
+    )
+    return {
+        ok: result.exitCode === 0,
+        output: `${result.stdout}${result.stderr}`,
+        ...(result.exitCode === 0 ? {} : { error: `wrangler exited ${result.exitCode}` }),
+    }
+}
+
+/**
+ * Upload the built static directory (snapshot plus the app shell) to the Pages
+ * project. `--commit-dirty=true` keeps wrangler from prompting about jj's
+ * working-copy state.
  */
 export function deployDist(
     config: PublishConfig,
