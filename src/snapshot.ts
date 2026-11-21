@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite'
 import type { NextResult } from './next.ts'
-import { incrementFor, type LoadKind, loadKindFor } from './program/exercises.ts'
+import { type Equipment, equipmentFor, type LoadKind, loadKindFor } from './program/exercises.ts'
 import { type Period, PROGRAM, type Routine, type RoutineName } from './program/program.ts'
 
 /**
@@ -36,7 +36,8 @@ export interface SnapshotAnchor {
 export interface SnapshotExercise {
     name: string
     loadKind: LoadKind
-    increment: number
+    /** The equipment's weight grid, so the app can step without importing code. */
+    equipment: Equipment
 }
 
 export interface Snapshot {
@@ -124,7 +125,7 @@ export function buildSnapshot(db: Database, plan: SnapshotPlan, generatedAt: str
         catalog.push({
             name: exercise.name,
             loadKind,
-            increment: incrementFor(exercise.name),
+            equipment: equipmentFor(exercise.name),
         })
 
         const session = latestSession.get(exercise.id) as LatestSessionRow | null

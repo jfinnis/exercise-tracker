@@ -111,19 +111,19 @@ describe('buildSnapshot', () => {
         expect(byName.get('Pushup')).toEqual({
             name: 'Pushup',
             loadKind: 'bodyweight',
-            increment: 5,
+            equipment: { bands: [{ step: 5 }] },
         })
-        expect(byName.get('Plank')).toEqual({ name: 'Plank', loadKind: 'hold', increment: 5 })
+        expect(byName.get('Plank')).toEqual({
+            name: 'Plank',
+            loadKind: 'hold',
+            equipment: { bands: [{ step: 5 }] },
+        })
         expect(byName.get('Leg Press')).toEqual({
             name: 'Leg Press',
             loadKind: 'weighted',
-            increment: 15,
+            equipment: { min: 25, max: 295, bands: [{ step: 15 }] },
         })
-        expect(byName.get('DB Row 2A')).toEqual({
-            name: 'DB Row 2A',
-            loadKind: 'weighted',
-            increment: 5,
-        })
+        expect(byName.get('DB Row 2A')?.equipment).toEqual({ bands: [{ step: 5 }] })
     })
 
     test('anchors from the most recent Session containing the exercise, not the routine', () => {

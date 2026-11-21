@@ -1,22 +1,66 @@
 /**
  * Per-exercise metadata for the Guided session (ADR-0014): whether an exercise
- * is loaded with weight, bodyweight, or a timed hold, and the weight step its
- * equipment moves in. Repo data like the Program (ADR-0009) — never SQLite:
+ * is loaded with weight, bodyweight, or a timed hold, and the weight grid its
+ * equipment moves along. Repo data like the Program (ADR-0009) — never SQLite:
  * historical `sets` rows mix unweighted and weighted entries for the same
  * exercise (Tricep Dip, Pullup, WG Pulldown), so load kind and step size cannot
  * be inferred from history.
  *
  * Names are matched case-insensitively with surrounding whitespace trimmed,
  * the same identity rule the parser uses (ADR-0006). Unknown names are weighted
- * with the default step: a new exercise should behave sensibly without a
- * metadata edit.
+ * on the 5 lb grid: a new exercise should behave sensibly without a metadata
+ * edit.
  */
 
 /** How a set of this exercise is loaded and written in a capture email. */
 export type LoadKind = 'weighted' | 'bodyweight' | 'hold'
 
-/** The step for exercises whose equipment doesn't move in 5 lb jumps. */
-const DEFAULT_INCREMENT_LB = 5
+/** One stretch of an equipment's weight grid: `step` applies up to `upTo` lbs. */
+export interface StepBand {
+    /** Inclusive upper bound; omitted on the final band, which is unbounded. */
+    upTo?: number
+    step: number
+}
+
+/**
+ * An equipment's available weights. Steps change with load on real stacks (the
+ * cable machine runs 5 lb jumps at the bottom and 10 lb jumps above 50), so a
+ * step is a function of the current weight, not a constant.
+ */
+export interface Equipment {
+    /** Lowest available weight, when known; stepping never goes below it. */
+    min?: number
+    /** Highest available weight, when known; stepping never goes above it. */
+    max?: number
+    /** Ascending bands; the last one is unbounded (no `upTo`). */
+    bands: StepBand[]
+}
+
+/** Dumbbells (5–50 in 5s) and the barbell (≤ ~280 in 5s) share this grid. */
+const FIVE_LB: Equipment = { bands: [{ step: 5 }] }
+
+/**
+ * The cable stack: 15–50 lb in 5 lb jumps, then 60–200 in 10s. Used by cable
+ * curls, cable cross, the cable bar (recorded as "BB Reverse Curl" — a bar on
+ * the cables, not a barbell) and the pushdown/kickback/pulldown stations.
+ *
+ * Stepping is direction-aware at 50: up goes straight to 60, down goes to 45.
+ */
+const CABLE: Equipment = {
+    min: 15,
+    max: 200,
+    bands: [{ upTo: 50, step: 5 }, { step: 10 }],
+}
+
+/** The leg press machine: 25–295 in 15 lb jumps throughout (also runs Calf Press). */
+const LEG_PRESS_MACHINE: Equipment = {
+    min: 25,
+    max: 295,
+    bands: [{ step: 15 }],
+}
+
+const TEN_LB: Equipment = { bands: [{ step: 10 }] }
+const FIFTEEN_LB: Equipment = { bands: [{ step: 15 }] }
 
 /**
  * Timed holds: the "weight" column stores seconds and a set is one rep, so a
@@ -40,18 +84,21 @@ const BODYWEIGHT = new Set([
 ])
 
 /**
- * Equipment steps, measured from the user's own performed history as the
- * smallest repeated weight change per exercise. Leg Press and Machine Press are
- * provisional pending a device audit at the gym (ticket 08).
+ * Equipment overrides, from the gym-floor audit (ticket 08, 2026-11-20).
+ * Everything not listed rides the 5 lb grid — Machine Press is deliberately
+ * absent: it is a last-resort machine and its stack is not tracked.
  */
-const INCREMENTS_LB: Record<string, number> = {
-    'stand leg curl': 10,
-    'tricep pushdown': 10,
-    'wg pulldown': 10,
-    'seated low row': 15,
-    'calf press': 15,
-    'leg press': 15,
-    'machine press': 20,
+const EQUIPMENT: Record<string, Equipment> = {
+    'cable curl': CABLE,
+    'cable cross': CABLE,
+    'bb reverse curl': CABLE,
+    'tricep pushdown': CABLE,
+    'tricep kickback': CABLE,
+    'wg pulldown': CABLE,
+    'leg press': LEG_PRESS_MACHINE,
+    'calf press': LEG_PRESS_MACHINE,
+    'stand leg curl': TEN_LB,
+    'seated low row': FIFTEEN_LB,
 }
 
 function key(name: string): string {
@@ -66,7 +113,45 @@ export function loadKindFor(name: string): LoadKind {
     return 'weighted'
 }
 
-/** The weight step in lbs for an exact exercise name; defaults to 5 lb. */
-export function incrementFor(name: string): number {
-    return INCREMENTS_LB[key(name)] ?? DEFAULT_INCREMENT_LB
+/** The weight grid for an exact exercise name; defaults to the 5 lb grid. */
+export function equipmentFor(name: string): Equipment {
+    return EQUIPMENT[key(name)] ?? FIVE_LB
+}
+
+/** The band `weight` falls in; the last band is unbounded. */
+function bandFor(equipment: Equipment, weight: number): StepBand {
+    for (const band of equipment.bands) {
+        if (band.upTo === undefined || weight <= band.upTo) return band
+    }
+    return equipment.bands[equipment.bands.length - 1] as StepBand
+}
+
+/**
+ * The upward step from `currentWeight`. The band is chosen by where the move
+ * lands, which is what makes 50 → 60 on the cable stack: 51 is in the 10 lb
+ * band even though 50 itself is in the 5 lb one.
+ */
+export function incrementFor(name: string, currentWeight = 0): number {
+    return bandFor(equipmentFor(name), currentWeight + 1).step
+}
+
+/** The downward step from `currentWeight`: the band the weight is already in. */
+export function decrementFor(name: string, currentWeight = 0): number {
+    return bandFor(equipmentFor(name), currentWeight).step
+}
+
+/**
+ * One step along the equipment's grid. Direction-aware (see `incrementFor`) and
+ * clamped to the equipment's known bounds, so ± never produces a weight the
+ * machine doesn't have. Typed weights are not clamped: the app records what the
+ * user says, even off-grid.
+ */
+export function stepWeight(name: string, currentWeight: number, direction: 1 | -1): number {
+    const equipment = equipmentFor(name)
+    const step =
+        direction === 1 ? incrementFor(name, currentWeight) : decrementFor(name, currentWeight)
+    const next = currentWeight + direction * step
+    const floor = equipment.min ?? 0
+    const ceiling = equipment.max ?? Number.POSITIVE_INFINITY
+    return Math.min(ceiling, Math.max(floor, next))
 }

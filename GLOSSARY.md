@@ -57,7 +57,7 @@ The prescribed minimum and maximum reps per set for a Period (13–15 in Period 
 _Avoid_: Target reps, rep goal.
 
 **Increment**:
-The weight step (in lbs) by which an exercise moves up or down in a single adjustment — 5 lb by default, overridden for exercises whose equipment dictates a different step (e.g. machine stacks). Lives as typed data in the repo alongside the Program.
+The weight step an exercise's equipment moves by, which can change with load: the cable stack runs in 5 lb jumps up to 50 and 10 lb jumps above it, while the leg press machine moves in 15s throughout. Stepping stays on the equipment's available weights and never leaves its known range.
 _Avoid_: Unit, step, plate, delta.
 
 **Ingest**:
