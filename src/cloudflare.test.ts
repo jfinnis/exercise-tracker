@@ -8,23 +8,27 @@ const config: PublishConfig = {
     project: 'w-7f3k9q',
 }
 
+function json(body: unknown, status = 200): Response {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+    })
+}
+
 function fakeFetch(body: unknown, status = 200): typeof fetch {
-    return (async () =>
-        new Response(JSON.stringify(body), {
-            status,
-            headers: { 'Content-Type': 'application/json' },
-        })) as unknown as typeof fetch
+    return ((..._args: Parameters<typeof fetch>) =>
+        Promise.resolve(json(body, status))) as unknown as typeof fetch
 }
 
 describe('checkPagesProject', () => {
     test('requests the project scoped to the account with the bearer token', async () => {
         let seenUrl = ''
         let seenAuth = ''
-        const fake = (async (url: string, init: RequestInit) => {
+        const fake = ((url: string, init: RequestInit) => {
             seenUrl = url
             seenAuth = String((init.headers as Record<string, string>).Authorization)
-            return new Response(
-                JSON.stringify({
+            return Promise.resolve(
+                json({
                     success: true,
                     result: {
                         name: 'w-7f3k9q',
@@ -33,8 +37,7 @@ describe('checkPagesProject', () => {
                         created_on: '2026-11-20T00:00:00Z',
                         canonical_deployment: { url: 'https://abc123.w-7f3k9q.pages.dev' },
                     },
-                }),
-                { status: 200 }
+                })
             )
         }) as unknown as typeof fetch
 
@@ -69,9 +72,8 @@ describe('checkPagesProject', () => {
     })
 
     test('reports an unreachable API instead of throwing', async () => {
-        const failing = (async () => {
-            throw new Error('getaddrinfo ENOTFOUND')
-        }) as unknown as typeof fetch
+        const failing = (() =>
+            Promise.reject(new Error('getaddrinfo ENOTFOUND'))) as unknown as typeof fetch
         const result = await checkPagesProject(config, failing)
         expect(result.ok).toBe(false)
         if (result.ok) throw new Error('expected failure')

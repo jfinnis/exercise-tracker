@@ -19,7 +19,7 @@ hands a finished capture email to Gmail. `ingest` is unchanged, and
 Before the gym:
 
 ```bash
-bun run src/cli.ts next --app   # build, snapshot, deploy; prints the derived workout and URL
+bun run app:publish   # build, snapshot, deploy; prints the derived workout and URL
 ```
 
 On the phone: open the URL once, then Chrome menu → **Add to Home screen** (full
@@ -56,7 +56,7 @@ method is required.
 7. Publish:
 
    ```bash
-   bun run src/cli.ts next --app   # prints "Published: https://…pages.dev"
+   bun run app:publish   # prints "Published: https://…pages.dev"
    ```
 
 The URL is unguessable rather than authenticated: anyone with the link can see

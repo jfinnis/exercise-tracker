@@ -14,7 +14,7 @@ This is a Bun + TypeScript project. Biome handles lint/format and is pinned in `
   - `bun run app:typecheck` — `tsc -p app/tsconfig.json --noEmit`
   - `bun test` — the test suite
   - `bun run verify` — all of the above in one go (the done-check)
-- The Guided session PWA lives in `app/` (framework-free Vite + vanilla TypeScript). `bun run app:dev` serves it; `bun run app:build` emits `app/dist`, which `next --app` builds, snapshots and deploys. `app/dist/` is gitignored.
+- The Guided session PWA lives in `app/` (framework-free Vite + vanilla TypeScript). `bun run app:dev` serves it; `bun run app:build` emits `app/dist`; `bun run app:publish` (= `next --app`) builds, snapshots and deploys it. `app/dist/` is gitignored.
 - Never run Biome via `bunx biome` or a global `biome`: those can resolve a different version than the one pinned here. Always go through `bun run`.
 - Before considering work done, run `bun run verify` (Biome check + both typechecks + the test suite). It must pass with zero errors and zero Biome warnings.
 - The CLI entrypoint is `src/cli.ts`. Run it as `bun run src/cli.ts`, never `bun start`: the shell here flags any command containing the word `start` as a dev server and refuses to run it.

@@ -1,0 +1,408 @@
+import { describe, expect, test } from 'bun:test'
+import { PROGRAM, type Routine } from '../../src/program/program.ts'
+import type { SnapshotAnchor } from '../../src/snapshot.ts'
+import {
+    buildQueue,
+    confirm,
+    currentStep,
+    editCompleted,
+    finish,
+    insertAdhocExercise,
+    parkExercise,
+    prescriptionFor,
+    setReps,
+    setWeight,
+    skipExercise,
+    startSession,
+    stepRepsBy,
+    stepWeightBy,
+    substituteExercise,
+    tick,
+    togglePause,
+    undoLastSet,
+} from './session.ts'
+
+function routineNamed(name: string): Routine {
+    const routine = PROGRAM.find(candidate => candidate.name === name)
+    if (routine === undefined) throw new Error(`missing Routine ${name}`)
+    return routine
+}
+
+/** A one-block Routine in Period C shape, for tests that don't need the Program. */
+function synthetic(exercises: string[], sets = 2): Routine {
+    return {
+        name: 'Test Routine',
+        periodGroups: {
+            A: [],
+            B: [],
+            C: [
+                {
+                    exercises,
+                    sets,
+                    repsMin: 8,
+                    reps: 10,
+                    restBetweenExercises: 0,
+                    restBetweenRounds: 60,
+                },
+            ],
+        },
+    }
+}
+
+function anchor(sets: string[], date = '2026-11-16'): SnapshotAnchor {
+    return { date, routine: 'Legs A', sets }
+}
+
+function blockOneAnchors(): Record<string, SnapshotAnchor> {
+    return {
+        'bb squat': anchor(['150x10', '150x10']),
+        'db lying leg curl': anchor(['50x10']),
+        'db lunge': anchor(['40x10']),
+        rdl: anchor(['50x10']),
+    }
+}
+
+describe('buildQueue', () => {
+    test('Period C walks the merged 4-exercise circuit, 5 rounds, 60s between rounds', () => {
+        const queue = buildQueue(routineNamed('Legs A'), 'C')
+        expect(queue).toHaveLength(40)
+        expect(queue[0]).toMatchObject({
+            block: 1,
+            exercise: 'BB Squat',
+            setNum: 1,
+            totalSets: 5,
+            repsMin: 8,
+            repsMax: 10,
+            restAfter: 0,
+        })
+        // Last station of the round carries the round rest.
+        expect(queue[3]).toMatchObject({ exercise: 'RDL', restAfter: 60 })
+        // Round 2 begins with the first station.
+        expect(queue[4]).toMatchObject({ exercise: 'BB Squat', setNum: 2, restAfter: 0 })
+        // The second block starts after the first block's final round rest.
+        expect(queue[20]).toMatchObject({ block: 2, exercise: 'Leg Press', setNum: 1 })
+        expect(queue[39]).toMatchObject({ exercise: 'Calf Press', setNum: 5, restAfter: 60 })
+    })
+
+    test('Period A rests after both exercises of a pair', () => {
+        const queue = buildQueue(routineNamed('Legs A'), 'A')
+        expect(queue).toHaveLength(24)
+        expect(queue[0]).toMatchObject({
+            exercise: 'BB Squat',
+            repsMin: 13,
+            repsMax: 15,
+            restAfter: 60,
+        })
+        expect(queue[1]).toMatchObject({ exercise: 'DB Lying Leg Curl', restAfter: 60 })
+        expect(queue[2]).toMatchObject({ exercise: 'BB Squat', setNum: 2 })
+    })
+
+    test('prescription string matches the draft subject volume', () => {
+        expect(prescriptionFor(routineNamed('Arms C'), 'C')).toBe('5x10')
+        expect(prescriptionFor(routineNamed('Arms C'), 'A')).toBe('3x15')
+    })
+})
+
+describe('prefill', () => {
+    test('the first set anchors to the previous Session containing the exercise', () => {
+        const state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 6,
+            period: 'C',
+            anchors: blockOneAnchors(),
+        })
+        expect(state.weight).toBe(150)
+        expect(state.reps).toBe(10)
+        expect(state.dropNotice).toBeNull()
+    })
+
+    test('with no anchor, the weight stays empty and confirm is refused', () => {
+        const state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+        expect(state.weight).toBeNull()
+        expect(confirm(state).completed).toHaveLength(0)
+    })
+
+    test('later sets chain from the prior set of the same exercise', () => {
+        let state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 6,
+            period: 'C',
+            anchors: blockOneAnchors(),
+        })
+        for (let i = 0; i < 4; i++) state = confirm(state)
+        expect(currentStep(state)).toMatchObject({ exercise: 'BB Squat', setNum: 2 })
+        expect(state.weight).toBe(150)
+        expect(state.reps).toBe(10)
+    })
+
+    test('a set below the range drops one equipment step', () => {
+        let state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 6,
+            period: 'C',
+            anchors: blockOneAnchors(),
+        })
+        state = setReps(state, 7)
+        for (let i = 0; i < 4; i++) state = confirm(state)
+        expect(state.weight).toBe(145)
+        expect(state.dropNotice).toContain('Prior set 7 reps')
+        expect(state.dropNotice).toContain('5 lb')
+    })
+
+    test('drops cascade while the reps stay short', () => {
+        let state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 6,
+            period: 'C',
+            anchors: blockOneAnchors(),
+        })
+        state = setReps(state, 7)
+        for (let i = 0; i < 4; i++) state = confirm(state)
+        expect(state.weight).toBe(145)
+        // Short again on the next squat round: the drop repeats.
+        state = setReps(state, 7)
+        for (let i = 0; i < 4; i++) state = confirm(state)
+        expect(currentStep(state)).toMatchObject({ exercise: 'BB Squat', setNum: 3 })
+        expect(state.weight).toBe(140)
+    })
+
+    test('reps inside or above the range hold the weight', () => {
+        let state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 6,
+            period: 'C',
+            anchors: blockOneAnchors(),
+        })
+        state = setReps(state, 12)
+        for (let i = 0; i < 4; i++) state = confirm(state)
+        expect(state.weight).toBe(150)
+        expect(state.dropNotice).toBeNull()
+    })
+
+    test('bodyweight exercises carry no weight and prefill the target reps', () => {
+        const state = startSession({
+            routine: synthetic(['Pushup', 'Plank']),
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+        expect(state.weight).toBeNull()
+        expect(state.reps).toBe(10)
+    })
+
+    test('holds prefill seconds from the anchor and are a single rep', () => {
+        let state = startSession({
+            routine: synthetic(['Pushup', 'Plank']),
+            week: 6,
+            period: 'C',
+            anchors: { plank: anchor(['60', '50']) },
+        })
+        state = confirm(state)
+        expect(currentStep(state)?.exercise).toBe('Plank')
+        expect(state.weight).toBe(60)
+        expect(state.reps).toBe(1)
+    })
+})
+
+describe('clocks', () => {
+    test('a confirmed set starts the prescribed rest, and nothing is subtracted early', () => {
+        let state = startSession({
+            routine: synthetic(['BB Squat', 'RDL']),
+            week: 6,
+            period: 'C',
+            anchors: { 'bb squat': anchor(['150x10']), rdl: anchor(['50x10']) },
+        })
+        state = confirm(state)
+        expect(state.restRemainingS).toBeNull()
+        state = confirm(state)
+        expect(state.restRemainingS).toBe(60)
+
+        state = tick(state, 10)
+        expect(state.restRemainingS).toBe(50)
+        state = tick(state, 100)
+        expect(state.restRemainingS).toBe(0)
+        expect(state.elapsedS).toBe(110)
+    })
+
+    test('pause freezes the workout clock and the rest countdown', () => {
+        let state = startSession({
+            routine: synthetic(['BB Squat', 'RDL']),
+            week: 6,
+            period: 'C',
+            anchors: { 'bb squat': anchor(['150x10']), rdl: anchor(['50x10']) },
+        })
+        state = confirm(state)
+        state = confirm(state)
+        state = tick(state, 5)
+        state = togglePause(state)
+        state = tick(state, 30)
+        expect(state.elapsedS).toBe(5)
+        expect(state.restRemainingS).toBe(55)
+        state = togglePause(state)
+        state = tick(state, 5)
+        expect(state.elapsedS).toBe(10)
+    })
+
+    test('finishing stops the clocks', () => {
+        const state = finish(
+            startSession({
+                routine: synthetic(['BB Squat']),
+                week: 6,
+                period: 'C',
+                anchors: { 'bb squat': anchor(['150x10']) },
+            })
+        )
+        expect(state.finished).toBe(true)
+        expect(tick(state, 100).elapsedS).toBe(0)
+    })
+})
+
+describe('inputs', () => {
+    test('stepping stays on the equipment grid', () => {
+        const state = startSession({
+            routine: synthetic(['Cable Curl']),
+            week: 6,
+            period: 'C',
+            anchors: { 'cable curl': anchor(['50x10']) },
+        })
+        expect(stepWeightBy(state, 1).weight).toBe(60)
+        expect(stepWeightBy(state, -1).weight).toBe(45)
+    })
+
+    test('typed values are kept verbatim, reps never go below one', () => {
+        const state = startSession({
+            routine: synthetic(['BB Squat']),
+            week: 6,
+            period: 'C',
+            anchors: { 'bb squat': anchor(['150x10']) },
+        })
+        expect(setWeight(state, 137.5).weight).toBe(137.5)
+        expect(stepRepsBy(setReps(state, 1), -1).reps).toBe(1)
+    })
+
+    test('nothing entered: the first press starts at a real weight', () => {
+        const state = startSession({
+            routine: synthetic(['Cable Curl']),
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+        expect(state.weight).toBeNull()
+        expect(stepWeightBy(state, 1).weight).toBe(15)
+    })
+})
+
+describe('exceptions', () => {
+    test('substitute renames only the remaining sets and notes the swap', () => {
+        let state = startSession({
+            routine: synthetic(['Pushup', 'Plank']),
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+        state = substituteExercise(state, 'Crunches')
+        expect(state.queue.map(step => step.exercise)).toEqual([
+            'Crunches',
+            'Plank',
+            'Crunches',
+            'Plank',
+        ])
+        expect(state.exceptions).toEqual(['Pushup → Crunches'])
+        expect(state.weight).toBeNull()
+    })
+
+    test('park moves the remaining sets of the current exercise to the end', () => {
+        let state = startSession({
+            routine: synthetic(['BB Squat', 'RDL']),
+            week: 6,
+            period: 'C',
+            anchors: { 'bb squat': anchor(['150x10']), rdl: anchor(['50x10']) },
+        })
+        state = parkExercise(state)
+        expect(state.queue.map(step => step.exercise)).toEqual([
+            'RDL',
+            'RDL',
+            'BB Squat',
+            'BB Squat',
+        ])
+        expect(state.exceptions).toEqual(['parked BB Squat to end'])
+        expect(currentStep(state)?.exercise).toBe('RDL')
+    })
+
+    test('ad-hoc exercises interrupt the circuit and it resumes afterwards', () => {
+        let state = startSession({
+            routine: synthetic(['BB Squat', 'RDL']),
+            week: 6,
+            period: 'C',
+            anchors: { 'bb squat': anchor(['150x10']), rdl: anchor(['50x10']) },
+        })
+        state = insertAdhocExercise(state, 'Plank', 2)
+        expect(state.queue.slice(0, 3).map(step => `${step.exercise}:${step.setNum}`)).toEqual([
+            'Plank:1',
+            'Plank:2',
+            'BB Squat:1',
+        ])
+        expect(state.queue[0]?.restAfter).toBe(60)
+        expect(currentStep(state)?.exercise).toBe('Plank')
+    })
+
+    test('skip drops the remaining sets and notes it', () => {
+        let state = startSession({
+            routine: synthetic(['BB Squat', 'RDL']),
+            week: 6,
+            period: 'C',
+            anchors: { 'bb squat': anchor(['150x10']), rdl: anchor(['50x10']) },
+        })
+        state = skipExercise(state)
+        expect(state.queue.map(step => step.exercise)).toEqual(['RDL', 'RDL'])
+        expect(state.exceptions).toEqual(['skipped BB Squat'])
+        expect(currentStep(state)?.exercise).toBe('RDL')
+    })
+})
+
+describe('editing history', () => {
+    test('editing the latest set refreshes the prefill for the current exercise', () => {
+        let state = startSession({
+            routine: synthetic(['BB Squat'], 3),
+            week: 6,
+            period: 'C',
+            anchors: { 'bb squat': anchor(['100x10']) },
+        })
+        state = confirm(state)
+        state = confirm(state)
+        state = editCompleted(state, 1, { weight: 105, reps: 9 })
+        expect(state.completed[1]).toMatchObject({ weight: 105, reps: 9 })
+        expect(state.weight).toBe(105)
+    })
+
+    test('undo removes the last set and steps back', () => {
+        let state = startSession({
+            routine: synthetic(['BB Squat'], 3),
+            week: 6,
+            period: 'C',
+            anchors: { 'bb squat': anchor(['100x10']) },
+        })
+        state = confirm(state)
+        state = confirm(state)
+        state = undoLastSet(state)
+        expect(state.completed).toHaveLength(1)
+        expect(state.index).toBe(1)
+        expect(currentStep(state)?.setNum).toBe(2)
+        expect(state.weight).toBe(100)
+    })
+
+    test('undo on an empty session is a no-op', () => {
+        const state = startSession({
+            routine: synthetic(['BB Squat']),
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+        expect(undoLastSet(state).completed).toHaveLength(0)
+    })
+})

@@ -21,6 +21,7 @@
         "verify": "biome check . && tsc --noEmit && tsc -p app/tsconfig.json --noEmit && bun test",
         "app:dev": "vite app",
         "app:build": "vite build app",
+        "app:publish": "bun run src/cli.ts next --app",
         "app:typecheck": "tsc -p app/tsconfig.json --noEmit",
         "cf:check": "bun run scripts/cloudflare-check.ts"
     },
