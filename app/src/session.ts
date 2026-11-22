@@ -407,3 +407,11 @@ export function undoLastSet(state: SessionState): SessionState {
         restRemainingS: null,
     })
 }
+
+/**
+ * Undo a premature finish (hold-to-finish mis-tap). No-op once every set was
+ * recorded: `prefill` immediately finishes again when the queue is exhausted.
+ */
+export function resume(state: SessionState): SessionState {
+    return prefill({ ...state, finished: false })
+}

@@ -13,10 +13,12 @@ function devSnapshot(): Plugin {
         name: 'dev-snapshot',
         apply: 'serve',
         configureServer(server) {
-            server.middlewares.use('/snapshot.json', (_request, response, next) => {
+            server.middlewares.use('/snapshot.json', (_request, response) => {
                 const file = join(import.meta.dirname, 'dist', 'snapshot.json')
                 if (!existsSync(file)) {
-                    next()
+                    response.statusCode = 404
+                    response.setHeader('Content-Type', 'application/json')
+                    response.end('{"error":"no snapshot — run bun run app:snapshot"}')
                     return
                 }
                 response.setHeader('Content-Type', 'application/json')

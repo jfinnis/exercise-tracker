@@ -1,38 +1,77 @@
 import type { Snapshot } from '../../src/snapshot.ts'
+import { buildCaptureEmail } from './email.ts'
+import {
+    adjustRest,
+    clearRest,
+    confirm,
+    editCompleted,
+    finish,
+    insertAdhocExercise,
+    parkExercise,
+    resume,
+    type SessionState,
+    setReps,
+    setWeight,
+    skipExercise,
+    startSession,
+    stepRepsBy,
+    stepWeightBy,
+    substituteExercise,
+    tick,
+    togglePause,
+    undoLastSet,
+} from './session.ts'
+import { type Overlay, setScreenHtml } from './set-screen.ts'
+import { formatDuration, formatSetToken, parseSetToken } from './sets.ts'
+import { setScreenModel, setsSummary } from './view.ts'
 import './styles.css'
 
 /**
- * The app shell (ticket 03). It owns exactly one thing right now: proving the
- * published Snapshot reaches the phone and is fresh. The set-by-set walkthrough
- * (tickets 04–06) mounts here next, behind the same `loadSnapshot` boundary.
+ * Controller for the Guided session: loads the published Snapshot, owns the
+ * session state, renders the Variant A screen, and turns taps into state
+ * transitions. Persistence, the note editor and the Gmail handoff arrive in
+ * ticket 06; the machine and the email builder already exist.
  */
 
-/** Relative so the same build works at a Pages root or a subpath. */
 const SNAPSHOT_URL = './snapshot.json'
-
-/** A snapshot older than this is surfaced as stale before the user starts. */
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000
+const HOLD_TO_FINISH_MS = 1400
 
 type LoadResult = { ok: true; snapshot: Snapshot } | { ok: false; error: string }
 
+type Editing =
+    | { field: 'weight'; value: string }
+    | { field: 'reps'; value: string }
+    | { field: 'set'; index: number; value: string }
+
+let snapshot: Snapshot | null = null
+let session: SessionState | null = null
+let overlay: Overlay = null
+let editing: Editing | null = null
+let wakeLock: WakeLockSentinel | null = null
+let audio: AudioContext | null = null
+
+const root = document.querySelector<HTMLElement>('#app')
+if (root === null) throw new Error('missing #app root')
+const app: HTMLElement = root
+
+// ---------------------------------------------------------------- snapshot
+
 async function loadSnapshot(): Promise<LoadResult> {
     try {
-        // `no-store` because a fresh snapshot is the whole point of `next --app`.
         const response = await fetch(SNAPSHOT_URL, { cache: 'no-store' })
         if (!response.ok) {
             return { ok: false, error: `snapshot.json returned HTTP ${response.status}` }
         }
         return { ok: true, snapshot: (await response.json()) as Snapshot }
     } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error)
-        return { ok: false, error: detail }
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
 }
 
 function isStale(generatedAt: string, now: Date): boolean {
     const generated = Date.parse(generatedAt)
-    if (Number.isNaN(generated)) return true
-    return now.getTime() - generated > STALE_AFTER_MS
+    return Number.isNaN(generated) || now.getTime() - generated > STALE_AFTER_MS
 }
 
 function formatGeneratedAt(generatedAt: string): string {
@@ -45,99 +84,490 @@ function formatGeneratedAt(generatedAt: string): string {
     })
 }
 
-function escapeHtml(value: string): string {
-    return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+function esc(value: string): string {
+    return value
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
 }
 
-function renderError(app: HTMLElement, message: string): void {
-    app.innerHTML = `
-        <header class="shell-header">
-            <span class="shell-title">Guided Session</span>
-            <span class="shell-time">no snapshot</span>
-        </header>
-        <section class="card error">
-            <span class="card-label">Snapshot unavailable</span>
-            <p class="meta">${escapeHtml(message)}</p>
-        </section>
-        <p class="shell-note">
-            Run <code>bun run src/cli.ts next --app</code> at the laptop, then reload.
-            The app reads <code>snapshot.json</code> published alongside it.
-        </p>
-        <button class="button" type="button" id="retry">Retry</button>
-    `
-    app.querySelector('#retry')?.addEventListener('click', () => {
-        void boot(app)
+// ---------------------------------------------------------------- clock
+
+globalThis.setInterval(() => {
+    if (session === null || session.finished) return
+    const before = session.restRemainingS
+    session = tick(session, 1)
+    if (session.restRemainingS === 0 && before !== 0) {
+        signalRestDone()
+        render()
+        return
+    }
+    updateClocks()
+}, 1000)
+
+function updateClocks(): void {
+    if (session === null) return
+    const clock = document.querySelector<HTMLElement>('#clock')
+    if (clock !== null) clock.textContent = formatDuration(session.elapsedS)
+    const rest = document.querySelector<HTMLElement>('#rest-time')
+    if (rest !== null && session.restRemainingS !== null) {
+        rest.textContent = formatDuration(session.restRemainingS)
+    }
+}
+
+function ensureAudio(): void {
+    if (audio === null && typeof AudioContext !== 'undefined') {
+        audio = new AudioContext()
+    }
+    if (audio !== null && audio.state === 'suspended') void audio.resume()
+}
+
+function signalRestDone(): void {
+    navigator.vibrate?.([180, 80, 180])
+    if (audio === null) return
+    const now = audio.currentTime
+    const oscillator = audio.createOscillator()
+    const gain = audio.createGain()
+    oscillator.frequency.value = 880
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.exponentialRampToValueAtTime(0.16, now + 0.01)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2)
+    oscillator.connect(gain).connect(audio.destination)
+    oscillator.start(now)
+    oscillator.stop(now + 0.22)
+}
+
+// ---------------------------------------------------------------- wake lock
+
+async function acquireWakeLock(): Promise<void> {
+    if (session === null || session.finished) return
+    if (!('wakeLock' in navigator)) return
+    try {
+        wakeLock = await navigator.wakeLock.request('screen')
+    } catch {
+        // Not fatal: the session still works, the screen may just dim.
+    }
+}
+
+async function releaseWakeLock(): Promise<void> {
+    if (wakeLock === null) return
+    try {
+        await wakeLock.release()
+    } catch {
+        // Already released by the system.
+    }
+    wakeLock = null
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && session !== null && !session.finished) {
+        void acquireWakeLock()
+    }
+})
+
+// ---------------------------------------------------------------- rendering
+
+function render(): void {
+    if (snapshot === null) return
+    if (session === null) {
+        renderStart()
+        return
+    }
+    if (session.finished) {
+        renderFinished()
+        return
+    }
+
+    const model = setScreenModel(session)
+    if (model === null) {
+        renderFinished()
+        return
+    }
+
+    const catalog = snapshot.catalog.map(entry => entry.name)
+    app.innerHTML = setScreenHtml(model, {
+        overlay,
+        catalog,
+        ...(editing === null
+            ? {}
+            : {
+                  keypad: {
+                      title:
+                          editing.field === 'set'
+                              ? 'Edit set (weightxreps)'
+                              : editing.field === 'weight'
+                                ? 'Weight'
+                                : 'Reps',
+                      value: editing.value,
+                      numeric: editing.field !== 'set',
+                  },
+              }),
     })
+    attachHoldToFinish()
+    focusKeypad()
 }
 
-function renderStart(app: HTMLElement, snapshot: Snapshot): void {
+function focusKeypad(): void {
+    if (editing === null) return
+    const input = document.querySelector<HTMLInputElement>('#keypad-input')
+    if (input === null) return
+    input.focus()
+    input.select()
+}
+
+function attachHoldToFinish(): void {
+    const button = document.querySelector<HTMLElement>('#done')
+    const fill = document.querySelector<HTMLElement>('#done-fill')
+    if (button === null || fill === null) return
+
+    let frame = 0
+    let startedAt = 0
+
+    const cancel = () => {
+        cancelAnimationFrame(frame)
+        fill.style.width = '0%'
+    }
+
+    const step = () => {
+        const percent = Math.min(100, ((performance.now() - startedAt) / HOLD_TO_FINISH_MS) * 100)
+        fill.style.width = `${percent}%`
+        if (percent >= 100) {
+            cancel()
+            if (session !== null) {
+                session = finish(session)
+                void releaseWakeLock()
+                render()
+            }
+            return
+        }
+        frame = requestAnimationFrame(step)
+    }
+
+    button.addEventListener('pointerdown', () => {
+        startedAt = performance.now()
+        frame = requestAnimationFrame(step)
+    })
+    for (const event of ['pointerup', 'pointercancel', 'pointerleave']) {
+        button.addEventListener(event, cancel)
+    }
+    button.addEventListener('contextmenu', event => event.preventDefault())
+}
+
+function renderStart(): void {
+    if (snapshot === null) return
     const { derived, generatedAt } = snapshot
     const stale = isStale(generatedAt, new Date())
-    const anchored = Object.keys(snapshot.anchors).length
-    const prescribed = snapshot.program.find(routine => routine.name === derived.routine)
-    const groups = prescribed?.periodGroups[derived.period] ?? []
+    const routine = snapshot.program.find(candidate => candidate.name === derived.routine)
+    const groups = routine?.periodGroups[derived.period] ?? []
     const volume = [
         ...new Set(groups.map(group => `${group.sets}×${group.repsMin}–${group.reps}`)),
     ].join(' + ')
-    const blockCount = groups.length
     const exerciseCount = groups.reduce((sum, group) => sum + group.exercises.length, 0)
 
     app.innerHTML = `
-        <header class="shell-header">
-            <span class="shell-title">Guided Session</span>
-            <span class="shell-time">${stale ? 'stale' : 'fresh'}</span>
-        </header>
+        <div class="shell">
+            <header class="shell-header">
+                <span class="shell-title">Guided Session</span>
+                <span class="shell-time">${stale ? 'stale snapshot' : 'fresh snapshot'}</span>
+            </header>
 
-        <section class="card">
-            <span class="card-label">Next workout</span>
-            <h1 class="routine-name">${escapeHtml(derived.routine)}</h1>
-            <span class="meta">Week ${derived.week} · Period ${derived.period} · ${escapeHtml(volume)}</span>
-            <span class="meta">${blockCount} block${blockCount === 1 ? '' : 's'} · ${exerciseCount} exercises · ${derived.origin === 'forced' ? 'forced' : 'derived'}</span>
-        </section>
+            <section class="card">
+                <span class="card-label">Next workout</span>
+                <h1 class="routine-name">${esc(derived.routine)}</h1>
+                <span class="meta-line">Week ${derived.week} · Period ${derived.period} · ${esc(volume)}</span>
+                <span class="meta-line">${groups.length} blocks · ${exerciseCount} exercises · ${derived.origin === 'forced' ? 'forced' : 'derived'}</span>
+            </section>
 
-        <section class="card">
-            <span class="card-label">Snapshot</span>
-            <span class="meta ${stale ? 'stale' : ''}">
-                ${stale ? 'Stale — run next --app' : 'Generated'} ${escapeHtml(formatGeneratedAt(generatedAt))}
-            </span>
-            <span class="meta">${anchored}/${snapshot.catalog.length} exercises anchored</span>
-        </section>
+            <section class="card">
+                <span class="card-label">Snapshot</span>
+                <span class="meta-line ${stale ? 'stale' : ''}">
+                    ${stale ? 'Stale — run app:publish' : 'Generated'} ${esc(formatGeneratedAt(generatedAt))}
+                </span>
+                <span class="meta-line">${Object.keys(snapshot.anchors).length}/${snapshot.catalog.length} exercises anchored</span>
+            </section>
 
-        <p class="shell-note">
-            App shell ready. The set-by-set walkthrough, rest countdown and email
-            handoff arrive in the next slices; until then the capture draft from
-            <code>next --draft</code> is the way to record a session.
-        </p>
-        <button class="button" type="button" id="reload">Reload snapshot</button>
+            ${
+                routine === undefined
+                    ? '<section class="card error"><span class="card-label">No plan data</span><span class="meta-line">The snapshot names a Routine the app does not have. Re-publish with app:publish.</span></section>'
+                    : ''
+            }
+
+            <button class="primary" type="button" data-action="start" ${routine === undefined ? 'disabled' : ''}>
+                Start session
+            </button>
+            <button class="pill wide" type="button" data-action="reload">Reload snapshot</button>
+            <p class="shell-note">
+                The whole session is recorded here and turned into a capture email at the end.
+                Until the send slice lands, <code>app:publish</code> + the draft flow still work.
+            </p>
+        </div>
     `
-    app.querySelector('#reload')?.addEventListener('click', () => {
-        void boot(app)
-    })
 }
+
+function renderFinished(): void {
+    if (session === null) return
+    const summary = setsSummary(session)
+    const canResume = summary.recorded < summary.planned
+    app.innerHTML = `
+        <div class="finished">
+            <header class="shell-header">
+                <span class="shell-title">Session complete</span>
+                <span class="shell-time">${esc(session.routine)}</span>
+            </header>
+            <h1>${formatDuration(session.elapsedS)}</h1>
+            <div class="stat-row">
+                <div class="stat">
+                    <div class="lbl">Sets</div>
+                    <div class="val">${summary.recorded} / ${summary.planned}</div>
+                </div>
+                <div class="stat">
+                    <div class="lbl">Week</div>
+                    <div class="val">${session.week} · ${session.period}</div>
+                </div>
+            </div>
+            <pre class="email-preview">${esc(buildCaptureEmail(session))}</pre>
+            <p class="shell-note">Note editing and the Gmail handoff arrive in the next slice.</p>
+            ${canResume ? '<button class="pill wide" type="button" data-action="back">Back to sets</button>' : ''}
+        </div>
+    `
+}
+
+// ---------------------------------------------------------------- actions
+
+function startSessionFromSnapshot(): void {
+    if (snapshot === null || session !== null) return
+    const routine = snapshot.program.find(candidate => candidate.name === snapshot?.derived.routine)
+    if (routine === undefined) return
+    session = startSession({
+        routine,
+        week: snapshot.derived.week,
+        period: snapshot.derived.period,
+        anchors: snapshot.anchors,
+    })
+    overlay = null
+    editing = null
+    void acquireWakeLock()
+    render()
+}
+
+function applyKeypad(raw: string): void {
+    if (session === null || editing === null) return
+    if (editing.field === 'weight') {
+        const value = Number(raw)
+        if (Number.isFinite(value)) session = setWeight(session, value)
+    } else if (editing.field === 'reps') {
+        const value = Number(raw)
+        if (Number.isFinite(value)) session = setReps(session, value)
+    } else {
+        const record = session.completed[editing.index]
+        if (record !== undefined) {
+            const kind = record.isHold ? 'hold' : record.isBodyweight ? 'bodyweight' : 'weighted'
+            const parsed = parseSetToken(raw, kind)
+            if (parsed !== null) {
+                session = editCompleted(session, editing.index, {
+                    weight: parsed.weight,
+                    reps: parsed.reps,
+                })
+            }
+        }
+    }
+    editing = null
+    overlay = null
+    render()
+}
+
+function finishIfComplete(): void {
+    if (session === null || !session.finished) return
+    void releaseWakeLock()
+}
+
+function handleAction(event: MouseEvent): void {
+    const target =
+        (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-action]') ?? null
+    if (target === null) return
+    const action = target.dataset.action
+    if (action === undefined) return
+
+    ensureAudio()
+
+    if (action === 'noop') return
+    if (action === 'start') {
+        startSessionFromSnapshot()
+        return
+    }
+    if (action === 'reload') {
+        void boot()
+        return
+    }
+    if (action === 'overlay-close') {
+        overlay = null
+        editing = null
+        render()
+        return
+    }
+
+    if (session === null) return
+
+    switch (action) {
+        case 'back':
+            session = resume(session)
+            void acquireWakeLock()
+            break
+        case 'confirm':
+            session = confirm(session)
+            finishIfComplete()
+            break
+        case 'pause':
+            session = togglePause(session)
+            break
+        case 'weight-up':
+            session = stepWeightBy(session, 1)
+            break
+        case 'weight-down':
+            session = stepWeightBy(session, -1)
+            break
+        case 'reps-up':
+            session = stepRepsBy(session, 1)
+            break
+        case 'reps-down':
+            session = stepRepsBy(session, -1)
+            break
+        case 'edit-weight':
+            editing = { field: 'weight', value: String(session.weight ?? '') }
+            overlay = 'keypad'
+            break
+        case 'edit-reps':
+            editing = { field: 'reps', value: String(session.reps) }
+            overlay = 'keypad'
+            break
+        case 'edit-set': {
+            const index = Number(target.dataset.index)
+            const record = session.completed[index]
+            if (record === undefined) return
+            editing = { field: 'set', index, value: formatSetToken(record) }
+            overlay = 'keypad'
+            break
+        }
+        case 'keypad-ok': {
+            const input = document.querySelector<HTMLInputElement>('#keypad-input')
+            applyKeypad(input?.value ?? '')
+            return
+        }
+        case 'rest+15':
+            session = adjustRest(session, 15)
+            break
+        case 'rest-skip':
+            session = clearRest(session)
+            break
+        case 'actions':
+            overlay = 'actions'
+            break
+        case 'history':
+            overlay = 'history'
+            break
+        case 'open-substitute':
+            overlay = 'substitute'
+            break
+        case 'open-adhoc':
+            overlay = 'adhoc'
+            break
+        case 'substitute': {
+            const name = target.dataset.name
+            if (name !== undefined) session = substituteExercise(session, name)
+            overlay = null
+            break
+        }
+        case 'adhoc': {
+            const name = target.dataset.name
+            if (name !== undefined) session = insertAdhocExercise(session, name, 3)
+            overlay = null
+            break
+        }
+        case 'adhoc-submit': {
+            const input = document.querySelector<HTMLInputElement>('#adhoc-name')
+            const name = input?.value.trim() ?? ''
+            if (name !== '') session = insertAdhocExercise(session, name, 3)
+            overlay = null
+            break
+        }
+        case 'park':
+            session = parkExercise(session)
+            overlay = null
+            break
+        case 'skip':
+            session = skipExercise(session)
+            overlay = null
+            break
+        case 'undo':
+            session = undoLastSet(session)
+            overlay = null
+            break
+        default:
+            return
+    }
+    render()
+}
+
+app.addEventListener('click', handleAction)
+
+document.addEventListener('keydown', event => {
+    if (editing === null) return
+    const input = document.querySelector<HTMLInputElement>('#keypad-input')
+    if (event.key === 'Enter') {
+        event.preventDefault()
+        applyKeypad(input?.value ?? '')
+    } else if (event.key === 'Escape') {
+        editing = null
+        overlay = null
+        render()
+    }
+})
+
+// ---------------------------------------------------------------- boot
 
 async function registerServiceWorker(): Promise<void> {
     if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
     try {
         await navigator.serviceWorker.register('./sw.js', { scope: './' })
     } catch (error) {
-        // Offline support is a convenience; a failed registration must not stop
-        // the session from being recorded.
         console.warn('service worker registration failed', error)
     }
 }
 
-async function boot(app: HTMLElement): Promise<void> {
+async function boot(): Promise<void> {
+    session = null
+    overlay = null
+    editing = null
     const result = await loadSnapshot()
     if (!result.ok) {
-        renderError(app, result.error)
+        app.innerHTML = `
+            <div class="shell">
+                <header class="shell-header">
+                    <span class="shell-title">Guided Session</span>
+                    <span class="shell-time">no snapshot</span>
+                </header>
+                <section class="card error">
+                    <span class="card-label">Snapshot unavailable</span>
+                    <span class="meta-line">${esc(result.error)}</span>
+                </section>
+                <p class="shell-note">
+                    Run <code>bun run app:publish</code> at the laptop, then reload. The app reads
+                    <code>snapshot.json</code> published alongside it.
+                </p>
+                <button class="pill wide" type="button" data-action="reload">Retry</button>
+            </div>
+        `
         return
     }
-    renderStart(app, result.snapshot)
+    snapshot = result.snapshot
+    render()
+    // Dev-only shortcut for screenshots and manual poking: /?start jumps
+    // straight into the set screen. Stripped from production builds.
+    if (import.meta.env.DEV && new URLSearchParams(location.search).has('start')) {
+        startSessionFromSnapshot()
+    }
 }
 
-const app = document.querySelector<HTMLElement>('#app')
-if (app === null) {
-    throw new Error('missing #app root')
-}
-void boot(app)
+void boot()
 void registerServiceWorker()

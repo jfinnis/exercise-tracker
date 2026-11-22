@@ -290,6 +290,8 @@ export interface NextAppDeps {
     distDir?: string
     build?: () => BuildOutcome
     deploy?: (config: PublishConfig, distDir: string) => DeployOutcome
+    /** `--no-deploy`: build and write the snapshot, never upload (dev/preview). */
+    skipDeploy?: boolean
 }
 
 /**
@@ -344,6 +346,11 @@ export function runNextApp(db: Database, args: string[], deps: NextAppDeps = {})
     process.stdout.write(
         `Snapshot ${path} — ${Object.keys(snapshot.anchors).length}/${snapshot.catalog.length} exercises anchored, generated ${snapshot.generatedAt}\n`
     )
+
+    if (deps.skipDeploy === true) {
+        process.stdout.write('\nDeploy skipped (--no-deploy).\n')
+        return 0
+    }
 
     const config = publishConfigFromEnv(deps.env ?? process.env)
     if (config.error !== undefined) {
@@ -439,7 +446,10 @@ export async function run(argv: string[]): Promise<ExitCode> {
                 if (wantsApp) {
                     return runNextApp(
                         db,
-                        rest.filter(arg => arg !== '--app')
+                        rest.filter(arg => arg !== '--app' && arg !== '--no-deploy'),
+                        {
+                            skipDeploy: rest.includes('--no-deploy'),
+                        }
                     )
                 }
                 if (wantsDraft) {

@@ -16,6 +16,9 @@ Commands:
                     app/dist/snapshot.json and deploys app/dist to Cloudflare Pages.
                     Requires CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and
                     PAGES_PROJECT in .env. The deployed URL stays secret.
+  next --app --no-deploy
+                    Build and write app/dist/snapshot.json without uploading
+                    (used by app:dev so the shell has data to render).
   next --week 2     Force the week until capture labels catch up.
   next --routine "legs a" --week 5   Print one Routine's prescription directly.
   weight 245        Record today's body weight (lbs) in the database.

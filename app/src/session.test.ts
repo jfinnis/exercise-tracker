@@ -10,6 +10,7 @@ import {
     insertAdhocExercise,
     parkExercise,
     prescriptionFor,
+    resume,
     setReps,
     setWeight,
     skipExercise,
@@ -404,5 +405,26 @@ describe('editing history', () => {
             anchors: {},
         })
         expect(undoLastSet(state).completed).toHaveLength(0)
+    })
+})
+
+describe('finish and resume', () => {
+    test('a premature finish can be resumed; a completed session cannot', () => {
+        let state = startSession({
+            routine: synthetic(['BB Squat'], 2),
+            week: 6,
+            period: 'C',
+            anchors: { 'bb squat': anchor(['150x10']) },
+        })
+        state = confirm(state)
+        state = finish(state)
+        expect(state.finished).toBe(true)
+        const resumed = resume(state)
+        expect(resumed.finished).toBe(false)
+        expect(currentStep(resumed)?.setNum).toBe(2)
+
+        const done = finish(confirm(resumed))
+        expect(done.finished).toBe(true)
+        expect(resume(done).finished).toBe(true)
     })
 })

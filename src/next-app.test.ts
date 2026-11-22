@@ -150,6 +150,21 @@ describe('runNextApp', () => {
         expect(() => readFileSync(join(distDir, SNAPSHOT_FILENAME))).toThrow()
     })
 
+    test('--no-deploy writes the snapshot and skips the upload entirely', () => {
+        const distDir = tempDist()
+        const deploy = deployStub()
+        const code = runNextApp(seededDb(), [], {
+            env: {},
+            distDir,
+            build: OK_BUILD,
+            deploy,
+            skipDeploy: true,
+        })
+        expect(code).toBe(0)
+        expect(readSnapshot(distDir).derived.routine).toBe('Legs B')
+        expect(deploy.calls).toHaveLength(0)
+    })
+
     test('a failing build writes nothing and does not deploy', () => {
         const distDir = tempDist()
         const deploy = deployStub()
