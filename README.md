@@ -22,8 +22,11 @@ Before the gym:
 bun run app:publish   # build, snapshot, deploy; prints the derived workout and URL
 ```
 
-On the phone: open the URL once, then Chrome menu → **Add to Home screen** (full
-screen, works offline). At the end of the session: **Open in Gmail** → Send.
+On the phone: open the URL once, paste the capture address when asked (it stays
+on the phone), then Chrome menu → **Add to Home screen** (full screen, works
+offline). At the end of the session: **Open in Gmail** → Send, then **Mark sent
+& clear**. Until you do, the session survives reloads and shows up as "Unsent
+session" on the start screen.
 
 ### Cloudflare setup (one time, free plan)
 

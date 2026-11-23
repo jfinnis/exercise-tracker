@@ -46,6 +46,11 @@ button {
     cursor: pointer;
 }
 
+input,
+textarea {
+    user-select: text;
+}
+
 .mono {
     font-family: var(--mono);
 }
@@ -648,4 +653,75 @@ button {
     white-space: pre-wrap;
     overflow-y: auto;
     user-select: text;
+}
+
+/* ---------- finish screen / forms ---------- */
+
+.flash {
+    background: var(--accent-soft);
+    border: 1px solid rgb(34 197 94 / 40%);
+    color: var(--accent);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.banner {
+    border-color: var(--amber);
+    background: var(--amber-soft);
+}
+
+.banner .card-label {
+    color: var(--amber);
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.text-input {
+    width: 100%;
+    min-height: 46px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 15px;
+    padding: 10px 12px;
+    user-select: text;
+}
+
+.note {
+    min-height: 58px;
+    resize: none;
+    line-height: 1.35;
+}
+
+.row {
+    display: flex;
+    gap: 8px;
+}
+
+.row .pill {
+    flex: 1;
+    min-height: 44px;
+}
+
+.ghost {
+    width: 100%;
+    min-height: 44px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.danger-text {
+    color: var(--danger);
 }

@@ -1,5 +1,15 @@
 import type { Snapshot } from '../../src/snapshot.ts'
-import { buildCaptureEmail } from './email.ts'
+import { buildCaptureEmail, buildMailtoHref, noteText } from './email.ts'
+import {
+    browserStore,
+    clearSession,
+    type KeyValueStore,
+    loadAddress,
+    loadSession,
+    type StoredSession,
+    saveAddress,
+    saveSession,
+} from './persistence.ts'
 import {
     adjustRest,
     clearRest,
@@ -28,9 +38,9 @@ import './styles.css'
 
 /**
  * Controller for the Guided session: loads the published Snapshot, owns the
- * session state, renders the Variant A screen, and turns taps into state
- * transitions. Persistence, the note editor and the Gmail handoff arrive in
- * ticket 06; the machine and the email builder already exist.
+ * session state, renders the Variant A screen, turns taps into state
+ * transitions, and keeps the in-flight session in localStorage until the user
+ * says the email is away.
  */
 
 const SNAPSHOT_URL = './snapshot.json'
@@ -44,10 +54,21 @@ type Editing =
     | { field: 'reps'; value: string }
     | { field: 'set'; index: number; value: string }
 
+const store: KeyValueStore = browserStore()
+
 let snapshot: Snapshot | null = null
 let session: SessionState | null = null
+/** A session from a previous visit, waiting for resume / copy / discard. */
+let stored: StoredSession | null = null
+let address = ''
+let awaitingSend = false
 let overlay: Overlay = null
 let editing: Editing | null = null
+let editingAddress = false
+let flash: string | null = null
+let flashTimer: ReturnType<typeof setTimeout> | null = null
+/** Ticks since the last time-based save; localStorage is written every 5s, not every second. */
+let ticksSinceSave = 0
 let wakeLock: WakeLockSentinel | null = null
 let audio: AudioContext | null = null
 
@@ -74,9 +95,9 @@ function isStale(generatedAt: string, now: Date): boolean {
     return Number.isNaN(generated) || now.getTime() - generated > STALE_AFTER_MS
 }
 
-function formatGeneratedAt(generatedAt: string): string {
-    const parsed = new Date(generatedAt)
-    if (Number.isNaN(parsed.getTime())) return generatedAt
+function formatWhen(iso: string): string {
+    const parsed = new Date(iso)
+    if (Number.isNaN(parsed.getTime())) return 'earlier'
     return parsed.toLocaleString(undefined, {
         weekday: 'short',
         hour: '2-digit',
@@ -92,6 +113,32 @@ function esc(value: string): string {
         .replaceAll('"', '&quot;')
 }
 
+// ---------------------------------------------------------------- persistence
+
+function persist(): void {
+    if (session === null) return
+    saveSession(store, session, awaitingSend, new Date().toISOString())
+}
+
+function setFlash(message: string): void {
+    flash = message
+    if (flashTimer !== null) clearTimeout(flashTimer)
+    flashTimer = globalThis.setTimeout(() => {
+        flash = null
+        render()
+    }, 2600)
+}
+
+async function copyText(text: string, message: string): Promise<void> {
+    try {
+        await navigator.clipboard.writeText(text)
+        setFlash(message)
+    } catch {
+        setFlash('Copy failed — select the preview text instead')
+    }
+    render()
+}
+
 // ---------------------------------------------------------------- clock
 
 globalThis.setInterval(() => {
@@ -104,6 +151,11 @@ globalThis.setInterval(() => {
         return
     }
     updateClocks()
+    ticksSinceSave += 1
+    if (ticksSinceSave >= 5) {
+        ticksSinceSave = 0
+        persist()
+    }
 }, 1000)
 
 function updateClocks(): void {
@@ -174,6 +226,7 @@ function render(): void {
         renderStart()
         return
     }
+    persist()
     if (session.finished) {
         renderFinished()
         return
@@ -254,6 +307,49 @@ function attachHoldToFinish(): void {
     button.addEventListener('contextmenu', event => event.preventDefault())
 }
 
+function flashHtml(): string {
+    return flash === null ? '' : `<div class="flash">${esc(flash)}</div>`
+}
+
+function addressCard(): string {
+    if (editingAddress || address === '') {
+        return `
+            <section class="card">
+                <span class="card-label">Capture address</span>
+                <span class="meta-line">Where the finished email goes. Stored on this phone only.</span>
+                <input id="address-input" class="text-input" type="email" inputmode="email"
+                    autocomplete="email" value="${esc(address)}" placeholder="you@gmail.com" />
+                <button class="pill wide" type="button" data-action="save-address">Save address</button>
+            </section>
+        `
+    }
+    return `
+        <section class="card">
+            <span class="card-label">Capture address</span>
+            <span class="meta-line">${esc(address)}</span>
+            <button class="pill" type="button" data-action="change-address">Change</button>
+        </section>
+    `
+}
+
+function storedBanner(record: StoredSession): string {
+    const summary = setsSummary(record.state)
+    return `
+        <section class="card banner">
+            <span class="card-label">${record.awaitingSend ? 'Waiting for Gmail' : 'Unsent session'}</span>
+            <span class="meta-line">
+                ${esc(formatWhen(record.savedAt))} · ${summary.recorded}/${summary.planned} sets ·
+                ${formatDuration(record.state.elapsedS)}
+            </span>
+            <div class="row">
+                <button class="pill" type="button" data-action="resume">Resume</button>
+                <button class="pill" type="button" data-action="copy-stored">Copy email</button>
+                <button class="pill danger-text" type="button" data-action="discard-stored">Discard</button>
+            </div>
+        </section>
+    `
+}
+
 function renderStart(): void {
     if (snapshot === null) return
     const { derived, generatedAt } = snapshot
@@ -264,13 +360,17 @@ function renderStart(): void {
         ...new Set(groups.map(group => `${group.sets}×${group.repsMin}–${group.reps}`)),
     ].join(' + ')
     const exerciseCount = groups.reduce((sum, group) => sum + group.exercises.length, 0)
+    const blocked = stored !== null
 
     app.innerHTML = `
         <div class="shell">
+            ${flashHtml()}
             <header class="shell-header">
                 <span class="shell-title">Guided Session</span>
                 <span class="shell-time">${stale ? 'stale snapshot' : 'fresh snapshot'}</span>
             </header>
+
+            ${stored === null ? '' : storedBanner(stored)}
 
             <section class="card">
                 <span class="card-label">Next workout</span>
@@ -282,7 +382,7 @@ function renderStart(): void {
             <section class="card">
                 <span class="card-label">Snapshot</span>
                 <span class="meta-line ${stale ? 'stale' : ''}">
-                    ${stale ? 'Stale — run app:publish' : 'Generated'} ${esc(formatGeneratedAt(generatedAt))}
+                    ${stale ? 'Stale — run app:publish' : 'Generated'} ${esc(formatWhen(generatedAt))}
                 </span>
                 <span class="meta-line">${Object.keys(snapshot.anchors).length}/${snapshot.catalog.length} exercises anchored</span>
             </section>
@@ -293,14 +393,14 @@ function renderStart(): void {
                     : ''
             }
 
-            <button class="primary" type="button" data-action="start" ${routine === undefined ? 'disabled' : ''}>
-                Start session
-            </button>
+            ${addressCard()}
+
+            ${
+                blocked
+                    ? ''
+                    : `<button class="primary" type="button" data-action="start" ${routine === undefined ? 'disabled' : ''}>Start session</button>`
+            }
             <button class="pill wide" type="button" data-action="reload">Reload snapshot</button>
-            <p class="shell-note">
-                The whole session is recorded here and turned into a capture email at the end.
-                Until the send slice lands, <code>app:publish</code> + the draft flow still work.
-            </p>
         </div>
     `
 }
@@ -309,8 +409,11 @@ function renderFinished(): void {
     if (session === null) return
     const summary = setsSummary(session)
     const canResume = summary.recorded < summary.planned
+    const email = buildCaptureEmail(session)
+
     app.innerHTML = `
         <div class="finished">
+            ${flashHtml()}
             <header class="shell-header">
                 <span class="shell-title">Session complete</span>
                 <span class="shell-time">${esc(session.routine)}</span>
@@ -326,9 +429,38 @@ function renderFinished(): void {
                     <div class="val">${session.week} · ${session.period}</div>
                 </div>
             </div>
-            <pre class="email-preview">${esc(buildCaptureEmail(session))}</pre>
-            <p class="shell-note">Note editing and the Gmail handoff arrive in the next slice.</p>
-            ${canResume ? '<button class="pill wide" type="button" data-action="back">Back to sets</button>' : ''}
+
+            ${
+                awaitingSend
+                    ? `<section class="card banner">
+                        <span class="card-label">Waiting for Gmail</span>
+                        <span class="meta-line">If it is away, clear this session. If not, copy the email and try again.</span>
+                    </section>`
+                    : ''
+            }
+
+            <label class="field">
+                <span class="card-label">Note</span>
+                <textarea id="note" class="text-input note" rows="2"
+                    placeholder="optional">${esc(noteText(session))}</textarea>
+            </label>
+
+            <pre class="email-preview" id="email-preview">${esc(email)}</pre>
+
+            <button class="primary" type="button" data-action="send" ${address === '' ? 'disabled' : ''}>
+                Open in Gmail
+            </button>
+            ${
+                address === ''
+                    ? '<p class="shell-note">Add the capture address on the start screen to enable sending.</p>'
+                    : ''
+            }
+            <div class="row">
+                <button class="pill" type="button" data-action="copy">Copy email text</button>
+                ${canResume ? '<button class="pill" type="button" data-action="back">Back to sets</button>' : ''}
+            </div>
+            <button class="ghost" type="button" data-action="mark-sent">Mark sent &amp; clear</button>
+            <button class="ghost danger-text" type="button" data-action="discard">Discard session</button>
         </div>
     `
 }
@@ -345,6 +477,7 @@ function startSessionFromSnapshot(): void {
         period: snapshot.derived.period,
         anchors: snapshot.anchors,
     })
+    awaitingSend = false
     overlay = null
     editing = null
     void acquireWakeLock()
@@ -377,9 +510,14 @@ function applyKeypad(raw: string): void {
     render()
 }
 
-function finishIfComplete(): void {
-    if (session === null || !session.finished) return
+function clearLiveSession(message: string): void {
+    clearSession(store)
+    session = null
+    stored = null
+    awaitingSend = false
     void releaseWakeLock()
+    setFlash(message)
+    render()
 }
 
 function handleAction(event: MouseEvent): void {
@@ -392,12 +530,88 @@ function handleAction(event: MouseEvent): void {
     ensureAudio()
 
     if (action === 'noop') return
+    if (action === 'reload') {
+        void boot()
+        return
+    }
+
+    // Start-screen actions (no live session).
     if (action === 'start') {
         startSessionFromSnapshot()
         return
     }
-    if (action === 'reload') {
-        void boot()
+    if (action === 'save-address') {
+        const input = document.querySelector<HTMLInputElement>('#address-input')
+        if (saveAddress(store, input?.value ?? '')) {
+            address = loadAddress(store)
+            editingAddress = false
+            setFlash('Capture address saved')
+        } else {
+            setFlash('That does not look like an email address')
+        }
+        render()
+        return
+    }
+    if (action === 'change-address') {
+        editingAddress = true
+        render()
+        return
+    }
+    if (action === 'resume') {
+        if (stored === null) return
+        session = stored.state
+        awaitingSend = stored.awaitingSend
+        stored = null
+        overlay = null
+        editing = null
+        void acquireWakeLock()
+        render()
+        return
+    }
+    if (action === 'copy-stored') {
+        if (stored === null) return
+        void copyText(buildCaptureEmail(stored.state), 'Email copied')
+        return
+    }
+    if (action === 'discard-stored') {
+        if (stored === null) return
+        if (!globalThis.confirm('Discard that unsent session? Its recorded sets will be lost.'))
+            return
+        clearSession(store)
+        stored = null
+        setFlash('Unsent session discarded')
+        render()
+        return
+    }
+
+    if (session === null) return
+
+    // Finish-screen actions.
+    if (action === 'send') {
+        if (address === '') return
+        awaitingSend = true
+        persist()
+        globalThis.location.href = buildMailtoHref(address, session)
+        render()
+        return
+    }
+    if (action === 'copy') {
+        void copyText(buildCaptureEmail(session), 'Email copied')
+        return
+    }
+    if (action === 'mark-sent') {
+        clearLiveSession('Session cleared — the sent email is the record')
+        return
+    }
+    if (action === 'discard') {
+        if (!globalThis.confirm('Discard this session? Recorded sets will be lost.')) return
+        clearLiveSession('Session discarded')
+        return
+    }
+    if (action === 'back') {
+        session = resume(session)
+        void acquireWakeLock()
+        render()
         return
     }
     if (action === 'overlay-close') {
@@ -407,16 +621,10 @@ function handleAction(event: MouseEvent): void {
         return
     }
 
-    if (session === null) return
-
     switch (action) {
-        case 'back':
-            session = resume(session)
-            void acquireWakeLock()
-            break
         case 'confirm':
             session = confirm(session)
-            finishIfComplete()
+            if (session.finished) void releaseWakeLock()
             break
         case 'pause':
             session = togglePause(session)
@@ -511,6 +719,17 @@ function handleAction(event: MouseEvent): void {
 
 app.addEventListener('click', handleAction)
 
+app.addEventListener('input', event => {
+    const target = event.target as HTMLElement | null
+    if (target === null || session === null) return
+    if (target.id === 'note' && target instanceof HTMLTextAreaElement) {
+        session = { ...session, note: target.value, noteEdited: true }
+        const preview = document.querySelector<HTMLElement>('#email-preview')
+        if (preview !== null) preview.textContent = buildCaptureEmail(session)
+        persist()
+    }
+})
+
 document.addEventListener('keydown', event => {
     if (editing === null) return
     const input = document.querySelector<HTMLInputElement>('#keypad-input')
@@ -535,10 +754,22 @@ async function registerServiceWorker(): Promise<void> {
     }
 }
 
+async function requestPersistentStorage(): Promise<void> {
+    try {
+        await navigator.storage?.persist?.()
+    } catch {
+        // Best effort: a failed request only means the browser may evict us.
+    }
+}
+
 async function boot(): Promise<void> {
     session = null
     overlay = null
     editing = null
+    stored = loadSession(store)
+    address = loadAddress(store)
+    awaitingSend = false
+
     const result = await loadSnapshot()
     if (!result.ok) {
         app.innerHTML = `
@@ -562,12 +793,21 @@ async function boot(): Promise<void> {
     }
     snapshot = result.snapshot
     render()
-    // Dev-only shortcut for screenshots and manual poking: /?start jumps
-    // straight into the set screen. Stripped from production builds.
-    if (import.meta.env.DEV && new URLSearchParams(location.search).has('start')) {
-        startSessionFromSnapshot()
+    // Dev-only shortcuts for screenshots and manual poking. Stripped from
+    // production builds: /?start jumps into the set screen, /?finish into the
+    // summary with a started session.
+    if (import.meta.env.DEV) {
+        const params = new URLSearchParams(location.search)
+        if ((params.has('start') || params.has('finish')) && stored === null) {
+            startSessionFromSnapshot()
+            if (params.has('finish') && session !== null) {
+                session = finish(session)
+                render()
+            }
+        }
     }
 }
 
 void boot()
 void registerServiceWorker()
+void requestPersistentStorage()

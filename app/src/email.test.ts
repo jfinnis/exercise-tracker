@@ -13,6 +13,7 @@ function stateOf(overrides: Partial<SessionState> = {}): SessionState {
         completed: [],
         exceptions: [],
         note: '',
+        noteEdited: false,
         elapsedS: 0,
         paused: false,
         restRemainingS: null,
@@ -95,9 +96,16 @@ describe('buildCaptureEmail', () => {
         const state = stateOf({
             exceptions: ['skipped DB Lunge'],
             note: 'machine busy\ncut it short',
+            noteEdited: true,
         })
         expect(noteText(state)).toBe('machine busy cut it short')
         expect(buildCaptureEmail(state)).toContain('note: machine busy cut it short')
+    })
+
+    test('an edited-and-cleared note clears the exception prefill', () => {
+        const state = stateOf({ exceptions: ['skipped DB Lunge'], noteEdited: true })
+        expect(noteText(state)).toBe('')
+        expect(buildCaptureEmail(state)).not.toContain('note:')
     })
 
     test('no note line at all when there is nothing to say', () => {

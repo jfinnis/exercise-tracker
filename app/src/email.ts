@@ -11,11 +11,14 @@ import { formatDuration, formatSetToken } from './sets.ts'
  * `duration:`, `note:`. There is no `date:` — the Session keys to the send date.
  */
 
-/** The note line: what the user typed, else the list of exceptions. */
+/**
+ * The note line: what the user typed once they have touched the field, else the
+ * list of exceptions. Touching it is tracked separately so clearing the note
+ * clears it — it must not silently fall back to the exception list.
+ */
 export function noteText(state: SessionState): string {
-    const typed = state.note.trim()
-    if (typed !== '') return typed.replaceAll(/\s*\n\s*/g, ' ')
-    return state.exceptions.join('; ')
+    const source = state.noteEdited ? state.note : state.exceptions.join('; ')
+    return source.replaceAll(/\s*\n\s*/g, ' ').trim()
 }
 
 export function buildCaptureEmail(state: SessionState): string {

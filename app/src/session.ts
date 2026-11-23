@@ -50,8 +50,10 @@ export interface SessionState {
     completed: SetRecord[]
     /** Human-readable deviations, joined into the note prefill. */
     exceptions: string[]
-    /** What the user typed; when blank the exceptions are used instead. */
+    /** What the user typed; ignored until `noteEdited` is set. */
     note: string
+    /** True once the user touched the note, so clearing it really clears it. */
+    noteEdited: boolean
     elapsedS: number
     paused: boolean
     restRemainingS: number | null
@@ -194,6 +196,7 @@ export function startSession(input: StartInput): SessionState {
         completed: [],
         exceptions: [],
         note: '',
+        noteEdited: false,
         elapsedS: 0,
         paused: false,
         restRemainingS: null,
