@@ -356,16 +356,6 @@ button {
     color: var(--muted);
 }
 
-.aim {
-    font-family: var(--mono);
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 3px 8px;
-    color: rgb(56 189 248);
-    font-weight: 600;
-}
-
 .name-row {
     display: flex;
     align-items: flex-start;

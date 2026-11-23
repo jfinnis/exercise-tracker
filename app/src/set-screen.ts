@@ -229,7 +229,6 @@ export function setScreenHtml(view: SetViewModel, options: RenderOptions): strin
             <div class="main">
                 <div class="meta">
                     <span>Block ${view.block} · Set <strong>${view.setNum} of ${view.totalSets}</strong></span>
-                    <span class="aim">Aim ${view.repsMin}–${view.repsMax}</span>
                 </div>
 
                 <div class="name-row">
