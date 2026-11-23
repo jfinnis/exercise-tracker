@@ -176,6 +176,20 @@ export function createPagesProject(
 }
 
 /**
+ * The two URLs a publish has: the project's stable production alias — the one
+ * to bookmark — and the immutable per-deployment URL wrangler reports. They
+ * serve the same build; the alias is what moves when you publish again.
+ */
+export function formatPublishedUrls(project: string, deploymentUrl: string | null): string[] {
+    const stable = `https://${project}.pages.dev`
+    const lines = [`Published: ${stable}`]
+    if (deploymentUrl !== null && deploymentUrl !== stable) {
+        lines.push(`  this deployment: ${deploymentUrl}`)
+    }
+    return lines
+}
+
+/**
  * Upload the built static directory (snapshot plus the app shell) to the Pages
  * project. `--commit-dirty=true` keeps wrangler from prompting about jj's
  * working-copy state.

@@ -18,6 +18,7 @@ import {
     DEFAULT_DIST_DIR,
     type DeployOutcome,
     deployDist,
+    formatPublishedUrls,
     type PublishConfig,
     publishConfigFromEnv,
     writeSnapshot,
@@ -379,7 +380,9 @@ export function runNextApp(db: Database, args: string[], deps: NextAppDeps = {})
         const tail = deployed.output.trim().split('\n').slice(-4).join('\n')
         if (tail !== '') process.stdout.write(`${tail}\n`)
     } else {
-        process.stdout.write(`\nPublished: ${deployed.url}\n`)
+        process.stdout.write(
+            `\n${formatPublishedUrls(config.config.project, deployed.url).join('\n')}\n`
+        )
     }
     process.stdout.write(
         'Open it on the phone; install to the home screen for fullscreen and offline use.\n'

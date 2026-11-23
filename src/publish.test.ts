@@ -9,6 +9,7 @@ import {
     type DeployOutcome,
     deployDist,
     extractDeployUrl,
+    formatPublishedUrls,
     type PublishConfig,
     publishConfigFromEnv,
     SNAPSHOT_FILENAME,
@@ -124,6 +125,24 @@ describe('createPagesProject', () => {
         expect(result.ok).toBe(false)
         expect(result.error).toContain('exited 1')
         expect(result.output).toContain('already exists')
+    })
+})
+
+describe('formatPublishedUrls', () => {
+    test('leads with the stable production alias and names the deployment', () => {
+        expect(formatPublishedUrls('w-7f3k9q', 'https://6ad1c4a8.w-7f3k9q.pages.dev')).toEqual([
+            'Published: https://w-7f3k9q.pages.dev',
+            '  this deployment: https://6ad1c4a8.w-7f3k9q.pages.dev',
+        ])
+    })
+
+    test('does not repeat the alias when wrangler already reported it', () => {
+        expect(formatPublishedUrls('w-7f3k9q', 'https://w-7f3k9q.pages.dev')).toEqual([
+            'Published: https://w-7f3k9q.pages.dev',
+        ])
+        expect(formatPublishedUrls('w-7f3k9q', null)).toEqual([
+            'Published: https://w-7f3k9q.pages.dev',
+        ])
     })
 })
 
