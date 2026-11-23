@@ -405,6 +405,9 @@ button {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    /* Same height whether or not there are stepper buttons: a bodyweight set
+       must not shift the layout when the circuit reaches Pushup. */
+    min-height: 64px;
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 14px;
