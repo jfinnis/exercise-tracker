@@ -2,16 +2,19 @@
  * Offline shell for the Guided session app (ADR-0013). The phone is often on a
  * weak gym signal, and the app must open and keep working without one.
  *
- * Rules:
+ * Strategy:
+ * - Navigations are network-first: a new publish must show up on the next open,
+ *   and the cached shell is only the offline fallback. (Serving navigations
+ *   cache-first is what made a deploy invisible on the phone.)
+ * - `assets/` are content-hashed by Vite, so cache-first is safe and fast.
  * - `snapshot.json` is network-first: a fresh publish wins, the cached copy is
- *   the offline fallback (a stale snapshot beats a blank screen, and the app
- *   surfaces its `generatedAt`).
- * - Navigations and hashed build assets are cache-first, filled on first use.
+ *   the offline fallback, and the app surfaces its `generatedAt` either way.
  * - Anything cross-origin (the mail handoff is a navigation away) is untouched.
  *
- * Bump CACHE when this file changes in a way that must invalidate old shells.
+ * Bump CACHE whenever the strategy or precache list changes; activation drops
+ * every older cache.
  */
-const CACHE = 'guided-session-v1'
+const CACHE = 'guided-session-v2'
 const SHELL = ['./', './manifest.webmanifest', './icons/icon-192.png']
 
 self.addEventListener('install', event => {
@@ -34,14 +37,16 @@ self.addEventListener('activate', event => {
     )
 })
 
-async function networkFirst(request) {
+async function networkFirst(request, fallbackKey) {
     const cache = await caches.open(CACHE)
     try {
         const response = await fetch(request)
         if (response.ok) cache.put(request, response.clone())
         return response
     } catch (error) {
-        const cached = await cache.match(request)
+        const cached =
+            (await cache.match(request)) ??
+            (fallbackKey === undefined ? undefined : await cache.match(fallbackKey))
         if (cached !== undefined) return cached
         throw error
     }
@@ -63,6 +68,10 @@ self.addEventListener('fetch', event => {
     const url = new URL(request.url)
     if (url.origin !== self.location.origin) return
 
+    if (request.mode === 'navigate') {
+        event.respondWith(networkFirst(request, './'))
+        return
+    }
     if (url.pathname.endsWith('/snapshot.json')) {
         event.respondWith(networkFirst(request))
         return

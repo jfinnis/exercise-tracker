@@ -1,0 +1,16 @@
+# The service worker and the shell must be revalidated on every visit, or a
+# publish stays invisible until the browser's HTTP cache expires.
+/sw.js
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+# The snapshot is fetched with `cache: no-store` by the app and cached by the
+# service worker for offline use; the edge copy should always revalidate.
+/snapshot.json
+  Cache-Control: no-cache
+
+# Hashed build assets are immutable.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
