@@ -53,7 +53,7 @@ A two-week span of the Program carrying one volume prescription: Period A (weeks
 _Avoid_: Cycle, block, phase, stage.
 
 **Rep range**:
-The prescribed minimum and maximum reps per set for a Period (13–15 in Period A, 10–12 in Period B, 8–10 in Period C). New sets prefill the top of the range; finishing a set inside or above the range holds the weight on the next set, while falling below the minimum drops the next set by one Increment.
+The prescribed minimum and maximum reps per set for a Period (13–15 in Period A, 10–12 in Period B, 8–10 in Period C), with per-exercise overrides where a movement's scheme does not follow the Period — Calf Press is worked at 30–50. New sets prefill the previous set's reps when that set met the minimum (else the top of the range); finishing a set inside or above the range holds the weight on the next set, while falling below the minimum drops the next set by one Increment.
 _Avoid_: Target reps, rep goal.
 
 **Increment**:

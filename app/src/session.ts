@@ -1,4 +1,4 @@
-import { decrementFor, loadKindFor, stepWeight } from '../../src/program/exercises.ts'
+import { decrementFor, loadKindFor, repRangeFor, stepWeight } from '../../src/program/exercises.ts'
 import type { Period, Routine } from '../../src/program/program.ts'
 import type { SnapshotAnchor } from '../../src/snapshot.ts'
 import { parseSetToken } from './sets.ts'
@@ -88,13 +88,14 @@ export function buildQueue(routine: Routine, period: Period): Step[] {
         for (let round = 1; round <= group.sets; round++) {
             group.exercises.forEach((exercise, exerciseIndex) => {
                 const lastOfRound = exerciseIndex === group.exercises.length - 1
+                const range = repRangeFor(exercise)
                 steps.push({
                     block: groupIndex + 1,
                     exercise,
                     setNum: round,
                     totalSets: group.sets,
-                    repsMin: group.repsMin,
-                    repsMax: group.reps,
+                    repsMin: range?.min ?? group.repsMin,
+                    repsMax: range?.max ?? group.reps,
                     restAfter: lastOfRound ? group.restBetweenRounds : group.restBetweenExercises,
                 })
             })
@@ -154,6 +155,10 @@ export function prefill(state: SessionState): SessionState {
     }
 
     const prior = priorSet(state, step.exercise)
+    const anchor = state.anchors[step.exercise.toLowerCase()]
+    const anchorSet =
+        anchor?.sets[0] === undefined ? null : parseSetToken(anchor.sets[0], 'weighted')
+
     if (prior !== null && prior.weight !== null) {
         if (prior.reps < step.repsMin) {
             next.weight = stepWeight(step.exercise, prior.weight, -1)
@@ -164,10 +169,15 @@ export function prefill(state: SessionState): SessionState {
         } else {
             next.weight = prior.weight
         }
+        // A set that met the range sets the expectation for the next one; a
+        // short set falls back to the prescribed target (the weight just
+        // dropped, so the target is the point of the next set).
+        next.reps = prior.reps >= step.repsMin ? prior.reps : step.repsMax
     } else {
-        next.weight = anchoredWeight(state.anchors[step.exercise.toLowerCase()], step.exercise)
+        next.weight = anchorSet?.weight ?? null
+        next.reps =
+            anchorSet !== null && anchorSet.reps >= step.repsMin ? anchorSet.reps : step.repsMax
     }
-    next.reps = step.repsMax
     return next
 }
 

@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { decrementFor, equipmentFor, incrementFor, loadKindFor, stepWeight } from './exercises.ts'
+import {
+    decrementFor,
+    equipmentFor,
+    incrementFor,
+    loadKindFor,
+    repRangeFor,
+    stepWeight,
+} from './exercises.ts'
 
 describe('loadKindFor', () => {
     test('defaults unknown and ordinary exercises to weighted', () => {
@@ -24,6 +31,18 @@ describe('loadKindFor', () => {
     test('a weighted exercise whose name merely contains a bodyweight word stays weighted', () => {
         expect(loadKindFor('DB Pullover')).toBe('weighted')
         expect(loadKindFor('Pullup')).toBe('bodyweight')
+    })
+})
+
+describe('repRangeFor', () => {
+    test('Calf Press overrides the Period prescription', () => {
+        expect(repRangeFor('Calf Press')).toEqual({ min: 30, max: 50 })
+        expect(repRangeFor(' calf press ')).toEqual({ min: 30, max: 50 })
+    })
+
+    test('everything else follows the Period', () => {
+        expect(repRangeFor('BB Squat')).toBeNull()
+        expect(repRangeFor('Unknown Movement')).toBeNull()
     })
 })
 

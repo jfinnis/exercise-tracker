@@ -15,6 +15,12 @@
 /** How a set of this exercise is loaded and written in a capture email. */
 export type LoadKind = 'weighted' | 'bodyweight' | 'hold'
 
+/** A rep prescription: the bottom and top of the expected range. */
+export interface RepRange {
+    min: number
+    max: number
+}
+
 /** One stretch of an equipment's weight grid: `step` applies up to `upTo` lbs. */
 export interface StepBand {
     /** Inclusive upper bound; omitted on the final band, which is unbounded. */
@@ -67,6 +73,15 @@ const PULLDOWN_ROW_MACHINE: Equipment = {
 }
 
 /**
+ * Rep ranges for exercises whose scheme doesn't follow the Period prescription.
+ * Calf Press is a high-rep movement: the book's 13–15/10–12/8–10 never applies,
+ * and the user works it in the 30–50 range in every Period.
+ */
+const REP_RANGES: Record<string, RepRange> = {
+    'calf press': { min: 30, max: 50 },
+}
+
+/**
  * Timed holds: the "weight" column stores seconds and a set is one rep, so a
  * capture line reads `Plank: 60, 50, 40` (ADR-0005).
  */
@@ -115,6 +130,11 @@ export function loadKindFor(name: string): LoadKind {
     if (HOLDS.has(nameKey)) return 'hold'
     if (BODYWEIGHT.has(nameKey)) return 'bodyweight'
     return 'weighted'
+}
+
+/** This exercise's own rep range, when the Period's prescription doesn't fit it. */
+export function repRangeFor(name: string): RepRange | null {
+    return REP_RANGES[key(name)] ?? null
 }
 
 /** The weight grid for an exact exercise name; defaults to the 5 lb grid. */

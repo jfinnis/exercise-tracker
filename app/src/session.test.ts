@@ -210,6 +210,61 @@ describe('prefill', () => {
     })
 })
 
+describe('per-exercise rep ranges', () => {
+    function calfPress(sets = 2) {
+        return synthetic(['Calf Press'], sets)
+    }
+
+    test('Calf Press carries its own 30–50 range in every Period', () => {
+        for (const period of ['A', 'B', 'C'] as const) {
+            const step = buildQueue(routineNamed('Legs A'), period).find(
+                candidate => candidate.exercise === 'Calf Press'
+            )
+            expect(step?.repsMin).toBe(30)
+            expect(step?.repsMax).toBe(50)
+        }
+    })
+
+    test('the opening reps come from the anchor when it met the range', () => {
+        const state = startSession({
+            routine: calfPress(),
+            week: 6,
+            period: 'C',
+            anchors: { 'calf press': anchor(['235x40']) },
+        })
+        expect(state.weight).toBe(235)
+        expect(state.reps).toBe(40)
+    })
+
+    test('later sets copy the prior set reps, not the target', () => {
+        let state = startSession({
+            routine: calfPress(),
+            week: 6,
+            period: 'C',
+            anchors: { 'calf press': anchor(['235x40']) },
+        })
+        state = setReps(state, 50)
+        state = confirm(state)
+        expect(currentStep(state)?.setNum).toBe(2)
+        expect(state.reps).toBe(50)
+        expect(state.weight).toBe(235)
+    })
+
+    test('a set below the range reverts to the target and drops the weight', () => {
+        let state = startSession({
+            routine: calfPress(),
+            week: 6,
+            period: 'C',
+            anchors: { 'calf press': anchor(['235x40']) },
+        })
+        state = setReps(state, 25)
+        state = confirm(state)
+        expect(state.reps).toBe(50)
+        expect(state.weight).toBe(220)
+        expect(state.dropNotice).toContain('Prior set 25 reps')
+    })
+})
+
 describe('clocks', () => {
     test('a confirmed set starts the prescribed rest, and nothing is subtracted early', () => {
         let state = startSession({
