@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite'
-import { localIsoDate } from './date.ts'
+import { formatLocalTimestamp, localIsoDate } from './date.ts'
 import { DEFAULT_DB_PATH, initSchema, listWeighIns, openDatabase } from './db.ts'
 import { createImapClient, type ImapClient, imapConfigFromEnv } from './imap.ts'
 import { formatSession, ingestCommit, ingestDryRun } from './ingest.ts'
@@ -344,7 +344,7 @@ export function runNextApp(db: Database, args: string[], deps: NextAppDeps = {})
 
     process.stdout.write(`${formatNext(result)}\n\n`)
     process.stdout.write(
-        `Snapshot ${path} — ${Object.keys(snapshot.anchors).length}/${snapshot.catalog.length} exercises anchored, generated ${snapshot.generatedAt}\n`
+        `Snapshot ${path} — ${Object.keys(snapshot.anchors).length}/${snapshot.catalog.length} exercises anchored, generated ${formatLocalTimestamp(generatedAt)} (local)\n`
     )
 
     if (deps.skipDeploy === true) {

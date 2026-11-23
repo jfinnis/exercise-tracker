@@ -25,3 +25,16 @@ export function shiftIsoDate(date: string, days: number): string {
     shifted.setUTCDate(shifted.getUTCDate() + days)
     return shifted.toISOString().slice(0, 10)
 }
+
+/**
+ * An ISO timestamp rendered in the machine's local time as `YYYY-MM-DD HH:MM`.
+ * Console output is for the human at the laptop, so a snapshot generated at
+ * 00:50 UTC should read 19:50 the previous evening, not the UTC clock.
+ */
+export function formatLocalTimestamp(iso: string): string {
+    const date = new Date(iso)
+    if (Number.isNaN(date.getTime())) return iso
+    const pad = (value: number) => String(value).padStart(2, '0')
+    const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+    return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}

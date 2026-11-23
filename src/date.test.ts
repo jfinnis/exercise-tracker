@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { isIsoDate, localIsoDate, shiftIsoDate } from './date.ts'
+import { formatLocalTimestamp, isIsoDate, localIsoDate, shiftIsoDate } from './date.ts'
 
 describe('isIsoDate', () => {
     test('accepts real calendar dates', () => {
@@ -39,5 +39,16 @@ describe('shiftIsoDate', () => {
 
     test('handles leap days', () => {
         expect(shiftIsoDate('2024-03-01', -1)).toBe('2024-02-29')
+    })
+})
+
+describe('formatLocalTimestamp', () => {
+    test('renders an ISO instant on the local clock, not the UTC one', () => {
+        const local = new Date(2026, 10, 22, 19, 50, 57)
+        expect(formatLocalTimestamp(local.toISOString())).toBe('2026-11-22 19:50')
+    })
+
+    test('leaves junk alone', () => {
+        expect(formatLocalTimestamp('not a date')).toBe('not a date')
     })
 })
