@@ -405,15 +405,15 @@ button {
 }
 
 .control-label {
-    font-size: 10px;
+    font-size: 11px;
     text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
+    letter-spacing: 0.07em;
+    color: rgb(200 208 220);
 }
 
 .control-sub {
-    font-size: 10px;
-    color: var(--dim);
+    font-size: 11px;
+    color: var(--muted);
     font-family: var(--mono);
     margin-top: 2px;
 }
