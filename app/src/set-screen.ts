@@ -77,11 +77,11 @@ function weightBlock(view: SetViewModel): string {
         <div class="control">
             <div>
                 <div class="control-label">${view.kind === 'hold' ? 'Hold' : 'Weight'}</div>
-                <div class="control-sub">±${view.incrementUp} ${unit} · tap #</div>
+                <div class="control-sub">tap to edit</div>
             </div>
             <div class="stepper">
                 <button class="step" type="button" data-action="weight-down">−${view.incrementDown}</button>
-                <button class="value" type="button" data-action="edit-weight">
+                <button class="value" type="button" data-action="edit-weight" title="Tap to type a weight">
                     ${view.weight ?? '—'}<small>${unit}</small>
                 </button>
                 <button class="step" type="button" data-action="weight-up">+${view.incrementUp}</button>
@@ -100,7 +100,7 @@ function repsBlock(view: SetViewModel): string {
             </div>
             <div class="stepper">
                 <button class="step" type="button" data-action="reps-down">−1</button>
-                <button class="value" type="button" data-action="edit-reps">${view.reps}</button>
+                <button class="value" type="button" data-action="edit-reps" title="Tap to type reps">${view.reps}</button>
                 <button class="step" type="button" data-action="reps-up">+1</button>
             </div>
         </div>
