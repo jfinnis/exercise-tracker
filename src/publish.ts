@@ -86,10 +86,21 @@ export function wranglerBinary(): string {
     return join(import.meta.dir, '..', 'node_modules', '.bin', 'wrangler')
 }
 
-/** The last `https://<name>.pages.dev` URL in wrangler's output. */
-export function extractDeployUrl(output: string): string | null {
-    const matches = output.match(/https:\/\/[a-z0-9-]+\.pages\.dev/gi)
+/**
+ * The deployment URL in wrangler's output. Deployment URLs carry two labels
+ * (`<hash>.<project>.pages.dev`), and the stable production URL is
+ * `<project>.pages.dev`, so prefer the stable one and fall back to the last
+ * URL printed.
+ */
+export function extractDeployUrl(output: string, project?: string): string | null {
+    const matches = output.match(/https:\/\/[a-z0-9.-]+\.pages\.dev/gi)
     if (matches === null || matches.length === 0) return null
+    if (project !== undefined) {
+        const stable = matches.find(
+            match => match.toLowerCase() === `https://${project}.pages.dev`.toLowerCase()
+        )
+        if (stable !== undefined) return stable
+    }
     return matches[matches.length - 1] ?? null
 }
 
@@ -213,7 +224,7 @@ export function deployDist(
     const output = `${result.stdout}${result.stderr}`
     return {
         ok: result.exitCode === 0,
-        url: extractDeployUrl(output),
+        url: extractDeployUrl(output, config.project),
         output,
         ...(result.exitCode === 0 ? {} : { error: `wrangler exited ${result.exitCode}` }),
     }

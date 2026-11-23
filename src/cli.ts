@@ -372,9 +372,15 @@ export function runNextApp(db: Database, args: string[], deps: NextAppDeps = {})
         return 1
     }
 
-    process.stdout.write(
-        deployed.url === null ? '\nPublished.\n' : `\nPublished: ${deployed.url}\n`
-    )
+    if (deployed.url === null) {
+        // Never pretend: if wrangler's URL could not be parsed, show its own
+        // output so the deployment is still findable.
+        process.stdout.write('\nPublished (wrangler did not report a URL):\n')
+        const tail = deployed.output.trim().split('\n').slice(-4).join('\n')
+        if (tail !== '') process.stdout.write(`${tail}\n`)
+    } else {
+        process.stdout.write(`\nPublished: ${deployed.url}\n`)
+    }
     process.stdout.write(
         'Open it on the phone; install to the home screen for fullscreen and offline use.\n'
     )

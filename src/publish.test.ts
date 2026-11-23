@@ -78,10 +78,15 @@ describe('publishConfigFromEnv', () => {
 })
 
 describe('extractDeployUrl', () => {
-    test('takes the last pages.dev URL wrangler printed', () => {
-        const output =
-            'Uploading... (2/2)\nDeployed to https://abc123.pages.dev\nBrowse: https://w-7f3k9q.pages.dev\n'
-        expect(extractDeployUrl(output)).toBe('https://w-7f3k9q.pages.dev')
+    test('handles both the hashed deployment URL and the stable project URL', () => {
+        const hashed =
+            '✨ Deployment complete! Take a peek over at https://340fe4c2.w-7f3k9q.pages.dev\n'
+        expect(extractDeployUrl(hashed)).toBe('https://340fe4c2.w-7f3k9q.pages.dev')
+
+        const both =
+            'Deployed to https://340fe4c2.w-7f3k9q.pages.dev\nBrowse https://w-7f3k9q.pages.dev\n'
+        expect(extractDeployUrl(both, 'w-7f3k9q')).toBe('https://w-7f3k9q.pages.dev')
+        expect(extractDeployUrl(both)).toBe('https://w-7f3k9q.pages.dev')
     })
 
     test('returns null when wrangler never got that far', () => {
