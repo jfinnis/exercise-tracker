@@ -263,7 +263,8 @@ textarea {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 7px 12px;
+    min-height: 46px;
+    padding: 9px 12px;
     background: var(--amber-soft);
     border-bottom: 1px solid rgb(245 158 11 / 35%);
     color: var(--amber);
@@ -286,17 +287,18 @@ textarea {
 
 .rest-time {
     font-family: var(--mono);
-    font-size: 16px;
+    font-size: 21px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+    letter-spacing: 0.01em;
 }
 
 .rest-btn {
     background: rgb(0 0 0 / 35%);
     border: 1px solid currentColor;
-    border-radius: 6px;
-    padding: 2px 8px;
-    font-size: 11px;
+    border-radius: 7px;
+    padding: 4px 9px;
+    font-size: 12px;
 }
 
 /* ---------- set screen ---------- */
