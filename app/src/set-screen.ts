@@ -124,12 +124,12 @@ function overlay(view: SetViewModel, options: RenderOptions): string {
 
     if (options.overlay === 'keypad' && options.keypad !== undefined) {
         return `
-            <div class="backdrop" data-action="overlay-close">
+            <div class="backdrop top" data-action="overlay-close">
                 <div class="sheet keypad" data-action="noop">
                     <h3>${esc(options.keypad.title)}</h3>
                     <input id="keypad-input" class="keypad-input"
                         inputmode="${options.keypad.numeric ? 'numeric' : 'text'}"
-                        autocomplete="off" value="${esc(options.keypad.value)}" />
+                        enterkeyhint="done" autocomplete="off" value="${esc(options.keypad.value)}" />
                     <div class="keypad-actions">
                         <button class="pill" type="button" data-action="overlay-close">Cancel</button>
                         <button class="primary" type="button" data-action="keypad-ok">Set</button>
@@ -172,11 +172,11 @@ function overlay(view: SetViewModel, options: RenderOptions): string {
 
     if (options.overlay === 'adhoc') {
         return `
-            <div class="backdrop" data-action="overlay-close">
+            <div class="backdrop top" data-action="overlay-close">
                 <div class="sheet" data-action="noop">
                     <h3>Insert a one-off exercise</h3>
                     <input id="adhoc-name" class="keypad-input" inputmode="text"
-                        autocomplete="off" placeholder="Exercise name" />
+                        enterkeyhint="done" autocomplete="off" placeholder="Exercise name" />
                     <div class="adhoc-row">
                         <button class="pill" type="button" data-action="overlay-close">Cancel</button>
                         <button class="primary" type="button" data-action="adhoc-submit">Insert 3 sets</button>

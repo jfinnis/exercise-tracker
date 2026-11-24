@@ -525,6 +525,19 @@ textarea {
     gap: 8px;
 }
 
+/* Sheets with a text field sit near the top: the on-screen keyboard covers the
+ * bottom of the screen, and the input plus its buttons must stay visible. */
+.backdrop.top {
+    align-items: flex-start;
+    padding: max(10dvh, 20px) 10px 10px;
+}
+
+.backdrop.top .sheet {
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding-bottom: 16px;
+}
+
 .sheet h3 {
     margin: 0 0 6px;
     font-size: 13px;
