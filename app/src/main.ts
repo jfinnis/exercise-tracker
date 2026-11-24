@@ -175,19 +175,41 @@ function ensureAudio(): void {
     if (audio !== null && audio.state === 'suspended') void audio.resume()
 }
 
+/**
+ * One note of the rest chime: a soft sine with a fast attack and a clean decay
+ * at half scale — plenty of headroom, and the phone's media volume is the other
+ * half of how loud this ends up.
+ */
+function chimeNote(
+    audioContext: AudioContext,
+    startAt: number,
+    frequency: number,
+    duration: number
+): void {
+    const oscillator = audioContext.createOscillator()
+    const gain = audioContext.createGain()
+    oscillator.type = 'sine'
+    oscillator.frequency.value = frequency
+    gain.gain.setValueAtTime(0.0001, startAt)
+    gain.gain.exponentialRampToValueAtTime(0.5, startAt + 0.012)
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration)
+    oscillator.connect(gain).connect(audioContext.destination)
+    oscillator.start(startAt)
+    oscillator.stop(startAt + duration + 0.02)
+}
+
+/**
+ * Rest is over: a two-note "ding-dong" played twice (~1.2s) so it carries
+ * across a gym floor, plus a buzz long enough to feel through a pocket.
+ */
 function signalRestDone(): void {
-    navigator.vibrate?.([180, 80, 180])
+    navigator.vibrate?.([250, 100, 250, 100, 450])
     if (audio === null) return
     const now = audio.currentTime
-    const oscillator = audio.createOscillator()
-    const gain = audio.createGain()
-    oscillator.frequency.value = 880
-    gain.gain.setValueAtTime(0.0001, now)
-    gain.gain.exponentialRampToValueAtTime(0.16, now + 0.01)
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2)
-    oscillator.connect(gain).connect(audio.destination)
-    oscillator.start(now)
-    oscillator.stop(now + 0.22)
+    chimeNote(audio, now, 1046.5, 0.22)
+    chimeNote(audio, now + 0.26, 783.99, 0.3)
+    chimeNote(audio, now + 0.62, 1046.5, 0.22)
+    chimeNote(audio, now + 0.88, 783.99, 0.34)
 }
 
 // ---------------------------------------------------------------- wake lock
