@@ -4,8 +4,8 @@
     --panel-2: rgb(28 34 43);
     --border: rgb(39 47 59);
     --text: rgb(243 245 248);
-    --muted: rgb(136 147 164);
-    --dim: rgb(85 96 112);
+    --muted: rgb(168 178 193);
+    --dim: rgb(120 132 149);
     --accent: rgb(34 197 94);
     --accent-ink: rgb(4 19 10);
     --accent-soft: rgb(34 197 94 / 16%);
@@ -102,7 +102,7 @@ textarea {
 }
 
 .card-label {
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--muted);
@@ -216,7 +216,7 @@ textarea {
     flex: 1;
     text-align: right;
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: 12px;
     color: var(--dim);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -259,7 +259,7 @@ textarea {
     background: var(--amber-soft);
     border-bottom: 1px solid rgb(245 158 11 / 35%);
     color: var(--amber);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     flex: none;
 }
@@ -278,7 +278,7 @@ textarea {
 
 .rest-time {
     font-family: var(--mono);
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
 }
@@ -312,7 +312,7 @@ textarea {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: 10px;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--muted);
     text-align: left;
     flex: none;
@@ -331,16 +331,16 @@ textarea {
 
 .tag {
     font-family: var(--mono);
-    font-size: 10px;
-    color: var(--dim);
+    font-size: 11px;
+    color: var(--muted);
     text-transform: uppercase;
     letter-spacing: 0.06em;
 }
 
 .strip-side {
     font-family: var(--mono);
-    font-size: 11px;
-    color: var(--dim);
+    font-size: 12px;
+    color: var(--muted);
     flex: none;
 }
 
@@ -357,7 +357,7 @@ textarea {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--muted);
 }
 
@@ -378,7 +378,7 @@ textarea {
 
 .last {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: 13px;
     color: var(--muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -410,14 +410,14 @@ textarea {
 }
 
 .control-label {
-    font-size: 11px;
+    font-size: 12px;
     text-transform: uppercase;
-    letter-spacing: 0.07em;
-    color: rgb(200 208 220);
+    letter-spacing: 0.06em;
+    color: rgb(214 221 231);
 }
 
 .control-sub {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--muted);
     font-family: var(--mono);
     margin-top: 2px;
