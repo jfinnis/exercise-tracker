@@ -1,6 +1,12 @@
 import type { Snapshot } from '../../src/snapshot.ts'
 import { buildCaptureEmail, buildMailtoHref, noteText } from './email.ts'
 import {
+    clearRestNotification,
+    primeNotifications,
+    showRestDoneNotification,
+    showRestNotification,
+} from './notify.ts'
+import {
     browserStore,
     clearSession,
     type KeyValueStore,
@@ -14,6 +20,7 @@ import {
     adjustRest,
     clearRest,
     confirm,
+    currentStep,
     editCompleted,
     finish,
     insertAdhocExercise,
@@ -147,6 +154,7 @@ globalThis.setInterval(() => {
     session = tick(session, 1)
     if (session.restRemainingS === 0 && before !== 0) {
         signalRestDone()
+        void showRestDoneNotification(nextLabel())
         render()
         return
     }
@@ -157,6 +165,13 @@ globalThis.setInterval(() => {
         persist()
     }
 }, 1000)
+
+/** `DB Lying Leg Curl (set 2/3)` for a notification body, or null at the end. */
+function nextLabel(): string | null {
+    if (session === null) return null
+    const step = currentStep(session)
+    return step === undefined ? null : `${step.exercise} (set ${step.setNum}/${step.totalSets})`
+}
 
 function updateClocks(): void {
     if (session === null) return
@@ -312,6 +327,7 @@ function attachHoldToFinish(): void {
             if (session !== null) {
                 session = finish(session)
                 void releaseWakeLock()
+                void clearRestNotification()
                 render()
             }
             return
@@ -502,6 +518,7 @@ function startSessionFromSnapshot(): void {
     awaitingSend = false
     overlay = null
     editing = null
+    void primeNotifications()
     void acquireWakeLock()
     render()
 }
@@ -538,6 +555,7 @@ function clearLiveSession(message: string): void {
     stored = null
     awaitingSend = false
     void releaseWakeLock()
+    void clearRestNotification()
     setFlash(message)
     render()
 }
@@ -647,6 +665,11 @@ function handleAction(event: MouseEvent): void {
         case 'confirm':
             session = confirm(session)
             if (session.finished) void releaseWakeLock()
+            if (session.restRemainingS === null) {
+                void clearRestNotification()
+            } else {
+                void showRestNotification(session.restRemainingS, nextLabel())
+            }
             break
         case 'pause':
             session = togglePause(session)
@@ -689,6 +712,7 @@ function handleAction(event: MouseEvent): void {
             break
         case 'rest-skip':
             session = clearRest(session)
+            void clearRestNotification()
             break
         case 'actions':
             overlay = 'actions'
@@ -785,6 +809,7 @@ async function requestPersistentStorage(): Promise<void> {
 }
 
 async function boot(): Promise<void> {
+    void clearRestNotification()
     session = null
     overlay = null
     editing = null

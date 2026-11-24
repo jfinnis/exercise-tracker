@@ -78,3 +78,17 @@ self.addEventListener('fetch', event => {
     }
     event.respondWith(cacheFirst(request))
 })
+
+// Tapping the rest notification comes back to the app rather than opening a
+// second copy of it.
+self.addEventListener('notificationclick', event => {
+    event.notification.close()
+    event.waitUntil(
+        globalThis.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clients => {
+            for (const client of clients) {
+                if ('focus' in client) return client.focus()
+            }
+            return globalThis.clients.openWindow('./')
+        })
+    )
+})
