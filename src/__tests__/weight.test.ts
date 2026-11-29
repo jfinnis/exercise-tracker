@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { initSchema, openDatabase, saveWeighIn } from './db.ts'
-import { formatHistory, formatRecorded, parseWeightArgs, recordWeight } from './weight.ts'
+import { initSchema, openDatabase, saveWeighIn } from '../db.ts'
+import { formatHistory, formatRecorded, parseWeightArgs, recordWeight } from '../weight.ts'
 
 const TODAY = '2026-10-27'
 

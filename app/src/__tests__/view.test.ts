@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import type { Routine } from '../../src/program/program.ts'
-import type { SnapshotAnchor } from '../../src/snapshot.ts'
-import { confirm, type SessionState, setReps, startSession, tick } from './session.ts'
-import { setScreenModel, setsSummary } from './view.ts'
+import type { Routine } from '../../../src/program/program.ts'
+import type { SnapshotAnchor } from '../../../src/snapshot.ts'
+import { confirm, type SessionState, setReps, startSession, tick } from '../session.ts'
+import { setScreenModel, setsSummary } from '../view.ts'
 
 function synthetic(exercises: string[], sets = 2): Routine {
     return {

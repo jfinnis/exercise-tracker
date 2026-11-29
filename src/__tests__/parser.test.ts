@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import type { ParsedExercise, ParsedSession } from './parser.ts'
-import { parseWorkoutEmail } from './parser.ts'
+import type { ParsedExercise, ParsedSession } from '../parser.ts'
+import { parseWorkoutEmail } from '../parser.ts'
 
 const SENT = new Date('2026-10-10T18:30:00Z')
 

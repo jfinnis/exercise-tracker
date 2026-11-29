@@ -14,7 +14,7 @@ import {
     publishConfigFromEnv,
     SNAPSHOT_FILENAME,
     writeSnapshot,
-} from './publish.ts'
+} from '../publish.ts'
 
 const config: PublishConfig = {
     apiToken: 'token-123',

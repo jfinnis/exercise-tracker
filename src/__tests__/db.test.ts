@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { initSchema, listWeighIns, openDatabase, saveSession, saveWeighIn } from './db.ts'
-import type { ParsedSession } from './parser.ts'
+import { initSchema, listWeighIns, openDatabase, saveSession, saveWeighIn } from '../db.ts'
+import type { ParsedSession } from '../parser.ts'
 
 interface ColumnInfo {
     name: string

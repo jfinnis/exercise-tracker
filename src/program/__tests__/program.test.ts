@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { type Period, PROGRAM, periodForWeek, ROUTINE_ROTATION, routineByName } from './program.ts'
+import { type Period, PROGRAM, periodForWeek, ROUTINE_ROTATION, routineByName } from '../program.ts'
 
 /** Every group across every Routine for one Period. */
 function groupsFor(period: Period) {

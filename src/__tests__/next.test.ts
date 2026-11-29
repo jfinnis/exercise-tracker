@@ -1,9 +1,9 @@
 import type { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
-import { runNext } from './cli.ts'
-import { initSchema, openDatabase } from './db.ts'
-import type { NextResult } from './next.ts'
-import { formatNext, nextWorkout } from './next.ts'
+import { runNext } from '../cli.ts'
+import { initSchema, openDatabase } from '../db.ts'
+import type { NextResult } from '../next.ts'
+import { formatNext, nextWorkout } from '../next.ts'
 
 function freshDb(): Database {
     const db = openDatabase(':memory:')

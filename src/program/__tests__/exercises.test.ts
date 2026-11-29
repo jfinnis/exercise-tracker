@@ -6,7 +6,7 @@ import {
     loadKindFor,
     repRangeFor,
     stepWeight,
-} from './exercises.ts'
+} from '../exercises.ts'
 
 describe('loadKindFor', () => {
     test('defaults unknown and ordinary exercises to weighted', () => {

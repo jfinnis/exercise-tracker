@@ -1,8 +1,8 @@
 import type { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
-import { runNextDraft } from './cli.ts'
-import { initSchema, openDatabase } from './db.ts'
-import type { ImapClient } from './imap.ts'
+import { runNextDraft } from '../cli.ts'
+import { initSchema, openDatabase } from '../db.ts'
+import type { ImapClient } from '../imap.ts'
 import {
     draftMimeMessage,
     formatDraftBody,
@@ -10,9 +10,9 @@ import {
     type NextPlan,
     type PreviousFirstSet,
     previousFirstSets,
-} from './next-draft.ts'
-import { parseWorkoutEmail } from './parser.ts'
-import { type Period, PROGRAM } from './program/program.ts'
+} from '../next-draft.ts'
+import { parseWorkoutEmail } from '../parser.ts'
+import { type Period, PROGRAM } from '../program/program.ts'
 
 function freshDb(): Database {
     const db = openDatabase(':memory:')

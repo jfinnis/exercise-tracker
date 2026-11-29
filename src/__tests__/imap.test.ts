@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import type { FetchedMessage, ImapClient } from './imap.ts'
+import type { FetchedMessage, ImapClient } from '../imap.ts'
 import {
     extractMessage,
     INGESTED_LABEL,
     imapConfigFromEnv,
     listMessages,
     markIngested,
-} from './imap.ts'
+} from '../imap.ts'
 
 /**
  * A minimal in-memory fake of the IMAP seam. It records which operations the

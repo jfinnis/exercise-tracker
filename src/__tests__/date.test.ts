@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { formatLocalTimestamp, isIsoDate, localIsoDate, shiftIsoDate } from './date.ts'
+import { formatLocalTimestamp, isIsoDate, localIsoDate, shiftIsoDate } from '../date.ts'
 
 describe('isIsoDate', () => {
     test('accepts real calendar dates', () => {

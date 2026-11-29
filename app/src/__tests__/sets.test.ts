@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { formatDuration, formatSetToken, parseSetToken } from './sets.ts'
+import { formatDuration, formatSetToken, parseSetToken } from '../sets.ts'
 
 describe('parseSetToken', () => {
     test('weighted: WxR, and W means a single rep', () => {

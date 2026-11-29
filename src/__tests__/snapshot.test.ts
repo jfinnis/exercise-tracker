@@ -1,7 +1,12 @@
 import type { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
-import { initSchema, openDatabase } from './db.ts'
-import { buildSnapshot, formatAnchorSet, type SnapshotPlan, serializeSnapshot } from './snapshot.ts'
+import { initSchema, openDatabase } from '../db.ts'
+import {
+    buildSnapshot,
+    formatAnchorSet,
+    type SnapshotPlan,
+    serializeSnapshot,
+} from '../snapshot.ts'
 
 function freshDb(): Database {
     const db = openDatabase(':memory:')

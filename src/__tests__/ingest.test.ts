@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { runDryRun } from './cli.ts'
-import { initSchema, openDatabase } from './db.ts'
-import type { FetchedMessage, ImapClient } from './imap.ts'
-import { formatSession, ingestCommit, ingestDryRun } from './ingest.ts'
-import type { ParsedSession } from './parser.ts'
+import { runDryRun } from '../cli.ts'
+import { initSchema, openDatabase } from '../db.ts'
+import type { FetchedMessage, ImapClient } from '../imap.ts'
+import { formatSession, ingestCommit, ingestDryRun } from '../ingest.ts'
+import type { ParsedSession } from '../parser.ts'
 
 /** In-memory IMAP fake that records which message UIDs were archived. */
 function fakeClient(inbox: FetchedMessage[]): ImapClient & { archivedUids: number[] } {

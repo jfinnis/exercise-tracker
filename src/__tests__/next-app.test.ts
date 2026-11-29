@@ -3,10 +3,10 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runNextApp } from './cli.ts'
-import { initSchema, openDatabase } from './db.ts'
-import { type DeployOutcome, type PublishConfig, SNAPSHOT_FILENAME } from './publish.ts'
-import type { Snapshot } from './snapshot.ts'
+import { runNextApp } from '../cli.ts'
+import { initSchema, openDatabase } from '../db.ts'
+import { type DeployOutcome, type PublishConfig, SNAPSHOT_FILENAME } from '../publish.ts'
+import type { Snapshot } from '../snapshot.ts'
 
 function freshDb(): Database {
     const db = openDatabase(':memory:')

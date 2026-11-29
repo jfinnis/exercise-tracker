@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { Routine } from '../../src/program/program.ts'
+import type { Routine } from '../../../src/program/program.ts'
 import {
     ADDRESS_KEY,
     clearSession,
@@ -10,8 +10,8 @@ import {
     SESSION_KEY,
     saveAddress,
     saveSession,
-} from './persistence.ts'
-import { startSession } from './session.ts'
+} from '../persistence.ts'
+import { startSession } from '../session.ts'
 
 const routine: Routine = {
     name: 'Test Routine',

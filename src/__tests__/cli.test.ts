@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { run } from './cli.ts'
-import { usage } from './usage.ts'
+import { run } from '../cli.ts'
+import { usage } from '../usage.ts'
 
 describe('cli', () => {
     test('usage mentions the ingest command', () => {

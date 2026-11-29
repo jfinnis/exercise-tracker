@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { PROGRAM, type Routine } from '../../src/program/program.ts'
-import type { SnapshotAnchor } from '../../src/snapshot.ts'
+import { PROGRAM, type Routine } from '../../../src/program/program.ts'
+import type { SnapshotAnchor } from '../../../src/snapshot.ts'
 import {
     buildQueue,
     confirm,
@@ -21,7 +21,7 @@ import {
     tick,
     togglePause,
     undoLastSet,
-} from './session.ts'
+} from '../session.ts'
 
 function routineNamed(name: string): Routine {
     const routine = PROGRAM.find(candidate => candidate.name === name)

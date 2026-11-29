@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { checkPagesProject } from './cloudflare.ts'
-import type { PublishConfig } from './publish.ts'
+import { checkPagesProject } from '../cloudflare.ts'
+import type { PublishConfig } from '../publish.ts'
 
 const config: PublishConfig = {
     apiToken: 'token-123',

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { buildCaptureEmail, buildMailtoHref, buildSubject, noteText } from './email.ts'
-import type { SessionState } from './session.ts'
+import { buildCaptureEmail, buildMailtoHref, buildSubject, noteText } from '../email.ts'
+import type { SessionState } from '../session.ts'
 
 function stateOf(overrides: Partial<SessionState> = {}): SessionState {
     return {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { initSchema, openDatabase, saveSession } from './db.ts'
-import { lookupSets, STRIPE_ROWS, stripeLines } from './lookup.ts'
-import type { ParsedJog, ParsedSession, ParsedSet } from './parser.ts'
+import { initSchema, openDatabase, saveSession } from '../db.ts'
+import { lookupSets, STRIPE_ROWS, stripeLines } from '../lookup.ts'
+import type { ParsedJog, ParsedSession, ParsedSet } from '../parser.ts'
 
 function freshDb() {
     const db = openDatabase(':memory:')
