@@ -19,6 +19,12 @@ describe('cli', () => {
         expect(await run(['help'])).toBe(0)
     })
 
+    test('version flags exit 0', async () => {
+        expect(await run(['version'])).toBe(0)
+        expect(await run(['--version'])).toBe(0)
+        expect(await run(['-v'])).toBe(0)
+    })
+
     test('unknown command exits 1', async () => {
         expect(await run(['nope'])).toBe(1)
     })

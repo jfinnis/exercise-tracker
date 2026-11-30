@@ -120,6 +120,11 @@ function esc(value: string): string {
         .replaceAll('"', '&quot;')
 }
 
+/** Build version in the corner of the shell screens (injected from package.json). */
+function versionHtml(): string {
+    return `<p class="app-version">v${esc(__APP_VERSION__)}</p>`
+}
+
 // ---------------------------------------------------------------- persistence
 
 function persist(): void {
@@ -439,6 +444,7 @@ function renderStart(): void {
                     : `<button class="primary" type="button" data-action="start" ${routine === undefined ? 'disabled' : ''}>Start session</button>`
             }
             <button class="pill wide" type="button" data-action="reload">Reload snapshot</button>
+            ${versionHtml()}
         </div>
     `
 }
@@ -834,6 +840,7 @@ async function boot(): Promise<void> {
                     <code>snapshot.json</code> published alongside it.
                 </p>
                 <button class="pill wide" type="button" data-action="reload">Retry</button>
+                ${versionHtml()}
             </div>
         `
         return

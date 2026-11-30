@@ -1,5 +1,7 @@
 # Exercise Tracker (Personal Software)
 
+[![Version](https://img.shields.io/github/v/tag/jfinnis/exercise-tracker?label=version&color=22c55e)](https://github.com/jfinnis/exercise-tracker/tags)
+
 A personal workout tracker built around my training cycle. It is not a
 general-purpose fitness app: the Program, exercise names, equipment increments,
 and rep amounts are hardcoded to my gym and my training book. A PWA is installed

@@ -2,6 +2,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 
+const pkg = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')) as {
+    version: string
+}
+
 /**
  * In `app:dev`, serve the snapshot `next --app` last wrote to `app/dist` (or a
  * hand-written fixture there) so the shell can be developed without running a
@@ -39,6 +43,9 @@ export default defineConfig({
     root: import.meta.dirname,
     base: './',
     plugins: [devSnapshot()],
+    define: {
+        __APP_VERSION__: JSON.stringify(pkg.version),
+    },
     build: {
         outDir: 'dist',
         emptyOutDir: true,

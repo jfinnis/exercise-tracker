@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite'
+import pkg from '../package.json'
 import { formatLocalTimestamp, localIsoDate } from './date.ts'
 import { DEFAULT_DB_PATH, initSchema, listWeighIns, openDatabase } from './db.ts'
 import { createImapClient, type ImapClient, imapConfigFromEnv } from './imap.ts'
@@ -427,6 +428,12 @@ export async function run(argv: string[]): Promise<ExitCode> {
         case '--help':
         case '-h':
             process.stdout.write(usage())
+            return 0
+
+        case 'version':
+        case '--version':
+        case '-v':
+            process.stdout.write(`workout ${pkg.version}\n`)
             return 0
 
         case 'ingest':

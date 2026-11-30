@@ -2,6 +2,10 @@ export const USAGE = `workout — personal exercise tracker
 
 Usage:
   workout <command> [options]
+  workout --version
+
+Options:
+  -v, --version     Print the version.
 
 Commands:
   ingest            Parse unprocessed workout emails and show what was understood (dry run).

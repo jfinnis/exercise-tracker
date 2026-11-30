@@ -73,6 +73,15 @@ textarea {
     gap: 10px;
 }
 
+.app-version {
+    margin: auto 0 0;
+    align-self: flex-end;
+    padding-top: 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--dim);
+}
+
 .shell-title {
     font-size: 13px;
     font-weight: 700;
