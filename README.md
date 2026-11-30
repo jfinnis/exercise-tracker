@@ -1,120 +1,57 @@
-# exercise-tracking
+# Exercise Tracker (Personal Software)
 
-A personal, terminal-first workout tracker. Log a workout by emailing it to a dedicated account, then `ingest` it into SQLite from the CLI with a dry-run review.
+A personal workout tracker built around my training cycle. It is not a
+general-purpose fitness app: the Program, exercise names, equipment increments,
+and rep amounts are hardcoded to my gym and my training book. A PWA is installed
+on my phone pointing to a free Cloudflare Pages site, but all data is saved
+locally on my computer via a Bun/Typescript/SQLite CLI.
 
-```bash
-bun run src/cli.ts ingest            # dry run
-bun run src/cli.ts ingest --commit   # save in DB
-bun run src/cli.ts next              # what comes next in the Program (read-only)
-```
+# Building an App + CLI for my exercise program
 
-## Guided session app (at the gym)
+I train a repeating 14-day cycle: six routines (Arms A, Arms B, Legs A, Arms C,
+Arms D, Legs B) and a rest day, with weeks 1–6 organized into three periods that
+trade volume for intensity. I wanted a tracker that understands this cycle so
+it knows that, e.g., I may have done less weight this session but that's not a
+regression - it's a cardio lifting session skipping rest periods to keep heart
+rate up.
 
-The same capture email, filled one set at a time on the phone, with the workout
-clock, rest countdown and prefilled weights/reps. `next --app` publishes a
-read-only snapshot plus a static PWA to Cloudflare Pages; at the end the app
-hands a finished capture email to Gmail. `ingest` is unchanged, and
-`next --draft` still works as the pure-email fallback.
+## How it works
 
-Before the gym:
+- **Capture → ingest** — email is used to transport the message from phone
+to computer instead of building a live service. `bun ingest` parses it as a
+dry run, `ingest --commit` writes it to SQLite. This is a once a day CLI
+command that I plan to automate.
+- **`bun next`** — shows the next routine where the previous one left off.
+`next --draft` puts a prefilled capture email in Gmail Drafts.
+- **Guided session** — an optional phone PWA to walk me through the workout
+session while at the gym, tracking exercises, prefilling suggested weights
+and reps, setting rest timers, and finally sending the formatted message via
+Gmail to be processed by the CLI.
+- **`bun weight`** — body-weight log, to correlate data to workout sessions.
 
-```bash
-bun run app:publish   # build, snapshot, deploy; prints the derived workout and URL
-```
+Vocabulary (see [Matt Pocock skills](https://github.com/mattpocock/skills/tree/main)) lives in [GLOSSARY.md](./GLOSSARY.md), and the reasoning
+behind the design is in [docs/adr/](./docs/adr/).
 
-On the phone: open the URL once, paste the capture address when asked (it stays
-on the phone), then Chrome menu → **Add to Home screen** (full screen, works
-offline). At the end of the session: **Open in Gmail** → Send, then **Mark sent
-& clear**. Until you do, the session survives reloads and shows up as "Unsent
-session" on the start screen.
+## Reference Repo - Customize to make it yours
 
-### Cloudflare setup (one time, free plan)
+This project is something I use every day, but is not really usable by others
+unless you want to do my exact routine and have my same setup. I've recently
+seen projects give install instructions via agent prompts and that is a good
+fit here. Clone this repo to use as reference and have an agent customize the
+routine to fit your needs. A good opening prompt:
 
-Static Pages hosting is free with unmetered requests and bandwidth, and `next
---app` uploads a pre-built site, so no build minutes are used and no payment
-method is required.
+> I want to adapt this workout tracker to my own training. Before changing
+> anything, ask me for:
+>
+> 1. How many routines I do, their names, and their order.
+> 2. The exercises in each routine, with the exact names I'll type.
+> 3. Sets, rep ranges and rest periods for each phase of my cycle.
+> 4. My equipment's weight increments (for the phone UX), plus any bodyweight
+>    or timed exercises.
+> 5. Whether I want email capture, the phone app, body-weight tracking, or just
+>    the CLI and database.
+>
+> Then rewrite `src/program/program.ts` and `src/program/exercises.ts` to match,
+> update the routine labels and tests that depend on them, keep the schemas
+> consistent, and run `bun run verify` until everything passes.
 
-1. Sign up at <https://dash.cloudflare.com> (no card needed for Pages).
-2. Copy your **Account ID**: *Workers & Pages* → *Overview*, in the right sidebar.
-3. Create an **API token**: click your profile → *API Tokens* → *Create Token* →
-   *Create Custom Token*. Give it permission **Account · Cloudflare Pages ·
-   Edit**, scoped to your account, then copy the token (shown once).
-4. Choose an **unguessable project name** such as `w-7f3k9q`. It becomes the
-   public hostname (`https://w-7f3k9q.pages.dev`), so don't use the repo name.
-5. Put all three in `.env` (gitignored, alongside the IMAP credentials):
-
-   ```bash
-   CLOUDFLARE_API_TOKEN=…
-   CLOUDFLARE_ACCOUNT_ID=…
-   PAGES_PROJECT=w-7f3k9q
-   ```
-
-6. Verify the credentials and create the project if needed:
-
-   ```bash
-   bun run cf:check            # reads the token, account and project
-   bun run cf:check --create   # same, creating the project when it's missing
-   ```
-
-7. Publish:
-
-   ```bash
-   bun run app:publish   # prints "Published: https://…pages.dev"
-   ```
-
-The URL is unguessable rather than authenticated: anyone with the link can see
-your exercise weights and session durations (never body weights), and the
-capture address is not published. Treat the URL as the secret it is.
-
-## Email format
-
-Send a plain-text email (subject ignored) with one exercise per line, each set written as `(weight)x(reps)`:
-
-```email
-week: 3
-
-BB Incline Press: 120x15, 130x12, 140x10
-Leg Press: 220x15, 220x15, 235x13, 235x13, 235x13
-Plank: 60, 50, 40
-Pull Up: bwx8, bwx8
-
-Jog: 3.1m in 28:00
-```
-
-Rules:
-
-- **One exercise per line:** `Name: weightxreps, weightxreps, ...` — each `weightxreps` is one set, in order.
-- **Single rep → just the weight:** `60` means `60x1`. A plank held 60, 50, 40 seconds is `Plank: 60, 50, 40`.
-- **Bodyweight → `bw`:** `Pull Up: bwx8, bwx8` (or bare `bw` for a single rep).
-- **Jog → its own line**, in one of two forms:
-  - `Jog: 3.1m in 28:00` — distance (miles) then duration (`MM:SS`).
-  - `Jog: 25:00` — duration only, for when you don't know the distance (e.g. a non-treadmill run).
-- **Optional header lines** (must come first, before the exercises):
-  - `date: 2026-10-10` — only when logging a past day; otherwise the email's sent date is used.
-  - `week: 3` — the training-cycle week (1–6 expected).
-  - `routine: arms b` — which of the six Program routines this session was (Arms A, Arms B, Legs A, Arms C, Arms D, Legs B — case-insensitive). Unknown names are stored as typed but warn (ADR-0008).
-  - `note: time constrained` — a free-text note for this session (e.g. why it was shorter or different from the plan).
-  - `duration: 52:30` — elapsed wall-clock time from start to finish, including rest, as `MM:SS` (or `H:MM:SS` past an hour). Read it straight off a stopwatch; no unit conversion.
-
-Notes:
-
-- Case-insensitive and whitespace-tolerant: `bench press: 135 x 5` parses the same.
-- Blank lines are ignored (handy for grouping, e.g. separating cardio).
-- Weights are lbs; distances are miles — no units needed.
-- Exercise names match exactly (case aside), so be consistent: pick `BB Incline Press` or `Incline BB Press` and stick with it, or they track as two different exercises.
-- One email = one workout session. Send a separate email per day, and add a `date:` line when logging past days.
-- `next` derives everything from your own typed `routine:` labels — no exercise matching, no backfill (ADR-0008). Sessions without a label are invisible to it; backfill old rows by hand if you want them to contribute to "what's next".
-
-## Body weight
-
-Body weight is recorded directly at the laptop — no email, because you weigh yourself at home:
-
-```bash
-bun run weight 245                    # record today (local date), in lbs
-bun run weight 245.5                  # decimals are fine
-bun run weight 245 --date 2026-10-20  # backfill a forgotten weigh-in
-bun run weight                        # recent weigh-ins, with deltas
-bun run weight --all                  # full history
-```
-
-Recording prints the previous weigh-in and the closest one at or before four weeks back, so the number has context. Weigh-ins live in their own `weigh_ins` table, not in `sessions` (ADR-0011): a scale reading is not a gym visit, and several on one date stay separate rather than overwriting each other. `--date` must be a real `YYYY-MM-DD` on or before today; values outside 50–1000 lb are rejected as typos.
