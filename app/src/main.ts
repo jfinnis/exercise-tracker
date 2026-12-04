@@ -410,7 +410,7 @@ function renderStart(): void {
             ${flashHtml()}
             <header class="shell-header">
                 <span class="shell-title">Guided Session</span>
-                <span class="shell-time">${stale ? 'stale snapshot' : 'fresh snapshot'}</span>
+                <span class="shell-time ${stale ? 'stale-text' : ''}">${stale ? 'stale snapshot' : 'fresh snapshot'}</span>
             </header>
 
             ${stored === null ? '' : storedBanner(stored)}
@@ -422,13 +422,7 @@ function renderStart(): void {
                 <span class="meta-line">${groups.length} blocks · ${exerciseCount} exercises · ${derived.origin === 'forced' ? 'forced' : 'derived'}</span>
             </section>
 
-            <section class="card">
-                <span class="card-label">Snapshot</span>
-                <span class="meta-line ${stale ? 'stale' : ''}">
-                    ${stale ? 'Stale — run app:publish' : 'Generated'} ${esc(formatWhen(generatedAt))}
-                </span>
-                <span class="meta-line">${Object.keys(snapshot.anchors).length}/${snapshot.catalog.length} exercises anchored</span>
-            </section>
+            <button class="pill wide" type="button" data-action="reload">Reload snapshot</button>
 
             ${
                 routine === undefined
@@ -436,15 +430,16 @@ function renderStart(): void {
                     : ''
             }
 
-            ${addressCard()}
-
             ${
                 blocked
                     ? ''
                     : `<button class="primary" type="button" data-action="start" ${routine === undefined ? 'disabled' : ''}>Start session</button>`
             }
-            <button class="pill wide" type="button" data-action="reload">Reload snapshot</button>
-            ${versionHtml()}
+
+            <div class="shell-bottom">
+                ${addressCard()}
+                ${versionHtml()}
+            </div>
         </div>
     `
 }

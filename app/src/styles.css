@@ -130,8 +130,17 @@ textarea {
     color: var(--muted);
 }
 
-.stale {
+.stale,
+.stale-text {
     color: var(--amber);
+}
+
+.shell-bottom {
+    margin-top: auto;
+    padding-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
 }
 
 .shell-note {
