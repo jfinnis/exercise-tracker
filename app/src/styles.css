@@ -130,11 +130,27 @@ textarea {
     border-radius: 12px;
     background: transparent;
     color: rgb(190 198 210);
+    transition:
+        background-color 120ms ease,
+        color 120ms ease;
+}
+
+.icon-btn:hover {
+    background: var(--panel-2);
+    color: var(--text);
 }
 
 .icon-btn:active {
-    background: var(--panel-2);
+    background: rgb(40 49 62);
     color: var(--text);
+}
+
+/* Visible keyboard focus everywhere, so the app is testable on a laptop too. */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 .card-label {
