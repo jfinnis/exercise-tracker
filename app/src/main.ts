@@ -72,6 +72,7 @@ let awaitingSend = false
 let overlay: Overlay = null
 let editing: Editing | null = null
 let editingAddress = false
+let previewOpen = false
 let flash: string | null = null
 let flashTimer: ReturnType<typeof setTimeout> | null = null
 /** Ticks since the last time-based save; localStorage is written every 5s, not every second. */
@@ -393,6 +394,46 @@ function storedBanner(record: StoredSession): string {
     `
 }
 
+function restCopy(group: { restBetweenExercises: number; restBetweenRounds: number }): string {
+    const between =
+        group.restBetweenExercises === 0
+            ? 'no rest between exercises'
+            : `rest ${group.restBetweenExercises}s between exercises`
+    const rounds =
+        group.restBetweenRounds === 0
+            ? 'no rest between rounds'
+            : `rest ${group.restBetweenRounds}s between rounds`
+    return `${between}, ${rounds}`
+}
+
+/** Read-only preview of the prescribed exercises, grouped exactly as the Program is. */
+function previewSheet(): string {
+    if (!previewOpen || snapshot === null) return ''
+    const routine = snapshot.program.find(candidate => candidate.name === snapshot?.derived.routine)
+    if (routine === undefined) return ''
+    const groups = routine.periodGroups[snapshot.derived.period]
+
+    return `
+        <div class="backdrop" data-action="overlay-close">
+            <div class="sheet" data-action="noop">
+                <h3>${esc(routine.name)} · Week ${snapshot.derived.week} · Period ${snapshot.derived.period}</h3>
+                ${groups
+                    .map(
+                        (group, index) => `
+                    <div class="preview-block">
+                        <div class="preview-head">Block ${index + 1} · ${group.sets} × ${group.repsMin}–${group.reps}</div>
+                        ${group.exercises.map(exercise => `<div class="preview-ex">${esc(exercise)}</div>`).join('')}
+                        <div class="preview-rest">${restCopy(group)}</div>
+                    </div>
+                `
+                    )
+                    .join('')}
+                <button class="pill wide" type="button" data-action="overlay-close">Close</button>
+            </div>
+        </div>
+    `
+}
+
 function renderStart(): void {
     if (snapshot === null) return
     const { derived, generatedAt } = snapshot
@@ -428,7 +469,11 @@ function renderStart(): void {
                         </svg>
                     </button>
                 </div>
-                <h1 class="routine-name">${esc(derived.routine)}</h1>
+                <div class="routine-row">
+                    <h1 class="routine-name">${esc(derived.routine)}</h1>
+                    <button class="chevron-btn" type="button" data-action="preview"
+                        aria-label="Preview the exercises" title="Preview the exercises">›</button>
+                </div>
                 <span class="meta-line">Week ${derived.week} · Period ${derived.period} · ${esc(volume)}</span>
                 <span class="meta-line">${groups.length} blocks · ${exerciseCount} exercises · ${derived.origin === 'forced' ? 'forced' : 'derived'}</span>
             </section>
@@ -449,6 +494,7 @@ function renderStart(): void {
                 ${addressCard()}
                 ${versionHtml()}
             </div>
+            ${previewSheet()}
         </div>
     `
 }
@@ -590,6 +636,18 @@ function handleAction(event: MouseEvent): void {
         startSessionFromSnapshot()
         return
     }
+    if (action === 'preview') {
+        previewOpen = true
+        render()
+        return
+    }
+    if (action === 'overlay-close') {
+        overlay = null
+        editing = null
+        previewOpen = false
+        render()
+        return
+    }
     if (action === 'save-address') {
         const input = document.querySelector<HTMLInputElement>('#address-input')
         if (saveAddress(store, input?.value ?? '')) {
@@ -664,13 +722,6 @@ function handleAction(event: MouseEvent): void {
         render()
         return
     }
-    if (action === 'overlay-close') {
-        overlay = null
-        editing = null
-        render()
-        return
-    }
-
     switch (action) {
         case 'confirm':
             session = confirm(session)
