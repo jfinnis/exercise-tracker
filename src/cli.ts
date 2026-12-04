@@ -73,35 +73,69 @@ export async function runDryRun(
     }
 }
 
+export interface CommitOptions {
+    /** Injected in tests; defaults to a real IMAP connection. */
+    client?: ImapClient
+    /** Injected in tests; defaults to the real database file. */
+    db?: Database
+    /**
+     * Runs after a successful commit. `null` skips it (`--no-publish`);
+     * omitted means "publish the app snapshot" via `next --app`.
+     */
+    publish?: ((db: Database) => ExitCode) | null
+}
+
 /**
  * Commit: write every session to the database and archive its source email —
  * but only if the whole batch parses cleanly. If any email has warnings, nothing
  * is written or archived; the warnings are printed so the user can fix and resend
  * (ticket 07 all-or-nothing policy).
+ *
+ * On success the app snapshot is republished, so the phone sees the new Session
+ * without a second command. That step is deliberately best-effort: the data is
+ * already committed and the emails archived, so a failed build or deploy is
+ * reported and does not turn a successful ingest into a failure.
  */
-async function runCommit(): Promise<ExitCode> {
-    const client = createImapClient(imapConfig())
-    const db = openDatabase(DEFAULT_DB_PATH)
+export async function runCommit(options: CommitOptions = {}): Promise<ExitCode> {
+    const client = options.client ?? createImapClient(imapConfig())
+    const db = options.db ?? openDatabase(DEFAULT_DB_PATH)
+    const ownsDb = options.db === undefined
     initSchema(db)
     await client.connect()
     try {
         const result = await ingestCommit(client, db)
-        if (result.committed) {
-            process.stdout.write(`Committed ${result.count} session(s) to ${DEFAULT_DB_PATH}.\n`)
-            return 0
+        if (!result.committed) {
+            process.stderr.write(
+                'Refused to commit — some emails have warnings. Nothing written.\n'
+            )
+            process.stderr.write('Fix these and resend, then run ingest --commit again:\n\n')
+            for (const item of result.items) {
+                if (item.session.warnings.length > 0) {
+                    process.stderr.write(`${formatSession(item.session)}\n\n`)
+                }
+            }
+            return 1
         }
 
-        process.stderr.write('Refused to commit — some emails have warnings. Nothing written.\n')
-        process.stderr.write('Fix these and resend, then run ingest --commit again:\n\n')
-        for (const item of result.items) {
-            if (item.session.warnings.length > 0) {
-                process.stderr.write(`${formatSession(item.session)}\n\n`)
+        process.stdout.write(`Committed ${result.count} session(s) to ${DEFAULT_DB_PATH}.\n`)
+
+        const publish =
+            options.publish === undefined
+                ? (target: Database) => runNextApp(target, [])
+                : options.publish
+        if (publish !== null) {
+            process.stdout.write('\nRefreshing the app snapshot...\n')
+            if (publish(db) !== 0) {
+                process.stderr.write(
+                    '\nThe session was committed, but the app snapshot was not published.\n'
+                )
+                process.stderr.write('Run `bun run app:publish` once the cause is fixed.\n')
             }
         }
-        return 1
+        return 0
     } finally {
         await client.logout()
-        db.close()
+        if (ownsDb) db.close()
     }
 }
 
@@ -391,9 +425,15 @@ export function runNextApp(db: Database, args: string[], deps: NextAppDeps = {})
     return 0
 }
 
+/** `--commit` publishes the snapshot unless `--no-publish` says otherwise. */
+export function shouldPublishAfterCommit(argv: string[]): boolean {
+    return argv.includes('--commit') && !argv.includes('--no-publish')
+}
+
 /** Route `ingest` to dry-run (default) or commit (`--commit`). */
 async function runIngest(argv: string[]): Promise<ExitCode> {
-    return argv.includes('--commit') ? await runCommit() : await runDryRun()
+    if (!argv.includes('--commit')) return await runDryRun()
+    return await runCommit({ publish: shouldPublishAfterCommit(argv) ? undefined : null })
 }
 
 /**

@@ -9,7 +9,10 @@ Options:
 
 Commands:
   ingest            Parse unprocessed workout emails and show what was understood (dry run).
-  ingest --commit   Write parsed workouts to the database and archive the source emails.
+  ingest --commit   Write parsed workouts to the database, archive the source emails,
+                    then republish the Guided session app with the new snapshot.
+  ingest --commit --no-publish
+                    Same, without the build/deploy step (offline, or no Cloudflare).
   next              Print where you are in the training Program and what to do next (read-only).
   next --draft      Also append a capture draft to the capture Gmail account's Drafts:
                     subject carries week/routine/sets×reps; body has the week/routine
