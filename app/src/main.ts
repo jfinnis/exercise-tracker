@@ -471,8 +471,19 @@ function renderStart(): void {
                 </div>
                 <div class="routine-row">
                     <h1 class="routine-name">${esc(derived.routine)}</h1>
-                    <button class="chevron-btn" type="button" data-action="preview"
-                        aria-label="Preview the exercises" title="Preview the exercises">›</button>
+                    <button class="icon-btn" type="button" data-action="preview"
+                        aria-label="Preview the exercises" title="Preview the exercises">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                            stroke-linejoin="round" aria-hidden="true">
+                            <line x1="9" y1="6" x2="21" y2="6" />
+                            <line x1="9" y1="12" x2="21" y2="12" />
+                            <line x1="9" y1="18" x2="21" y2="18" />
+                            <line x1="4" y1="6" x2="4.01" y2="6" />
+                            <line x1="4" y1="12" x2="4.01" y2="12" />
+                            <line x1="4" y1="18" x2="4.01" y2="18" />
+                        </svg>
+                    </button>
                 </div>
                 <span class="meta-line">Week ${derived.week} · Period ${derived.period} · ${esc(volume)}</span>
                 <span class="meta-line">${groups.length} blocks · ${exerciseCount} exercises · ${derived.origin === 'forced' ? 'forced' : 'derived'}</span>
