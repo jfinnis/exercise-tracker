@@ -634,8 +634,6 @@ function handleAction(event: MouseEvent): void {
     const action = target.dataset.action
     if (action === undefined) return
 
-    ensureAudio()
-
     if (action === 'noop') return
     if (action === 'reload') {
         void boot()
@@ -735,6 +733,9 @@ function handleAction(event: MouseEvent): void {
     }
     switch (action) {
         case 'confirm':
+            // The first user gesture is where the audio pipeline is unlocked;
+            // doing it here keeps unrelated taps (preview, address) instant.
+            ensureAudio()
             session = confirm(session)
             if (session.finished) void releaseWakeLock()
             if (session.restRemainingS === null) {
