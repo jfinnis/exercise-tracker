@@ -115,17 +115,21 @@ textarea {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 38px;
+}
+
+/* The header icon must not add a second line of height to the card. */
+.card-head .icon-btn {
+    margin: -8px -6px -8px 0;
 }
 
 .icon-btn {
     display: grid;
     place-items: center;
-    width: 38px;
-    height: 38px;
+    width: 30px;
+    height: 30px;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: 9px;
     background: rgb(9 11 15);
     color: rgb(198 206 218);
     transition:

@@ -461,7 +461,7 @@ function renderStart(): void {
                     <span class="card-label">Next workout</span>
                     <button class="icon-btn" type="button" data-action="reload"
                         aria-label="Reload snapshot" title="Reload snapshot">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none"
                             stroke="currentColor" stroke-width="2" stroke-linecap="round"
                             stroke-linejoin="round" aria-hidden="true">
                             <path d="M21 12a9 9 0 1 1-2.64-6.36" />
@@ -473,7 +473,7 @@ function renderStart(): void {
                     <h1 class="routine-name">${esc(derived.routine)}</h1>
                     <button class="icon-btn" type="button" data-action="preview"
                         aria-label="Preview the exercises" title="Preview the exercises">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none"
                             stroke="currentColor" stroke-width="2" stroke-linecap="round"
                             stroke-linejoin="round" aria-hidden="true">
                             <line x1="9" y1="6" x2="21" y2="6" />
