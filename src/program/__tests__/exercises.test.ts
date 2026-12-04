@@ -21,11 +21,14 @@ describe('loadKindFor', () => {
         expect(loadKindFor('CRUNCHES')).toBe('bodyweight')
         expect(loadKindFor('Leg Raise')).toBe('bodyweight')
         expect(loadKindFor('Donkey Calf Raise')).toBe('bodyweight')
+        expect(loadKindFor('Ab Roller')).toBe('bodyweight')
     })
 
     test('recognizes timed holds', () => {
         expect(loadKindFor('Plank')).toBe('hold')
         expect(loadKindFor(' plank  ')).toBe('hold')
+        expect(loadKindFor('Side Plank')).toBe('hold')
+        expect(loadKindFor(' side plank ')).toBe('hold')
     })
 
     test('a weighted exercise whose name merely contains a bodyweight word stays weighted', () => {

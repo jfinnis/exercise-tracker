@@ -85,7 +85,7 @@ const REP_RANGES: Record<string, RepRange> = {
  * Timed holds: the "weight" column stores seconds and a set is one rep, so a
  * capture line reads `Plank: 60, 50, 40` (ADR-0005).
  */
-const HOLDS = new Set(['plank'])
+const HOLDS = new Set(['plank', 'side plank'])
 
 /** Exercises recorded as `bw` (or bare reps) with no external load. */
 const BODYWEIGHT = new Set([
@@ -100,6 +100,7 @@ const BODYWEIGHT = new Set([
     'side reach',
     'turkish situp',
     'donkey calf raise',
+    'ab roller',
 ])
 
 /**
