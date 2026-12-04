@@ -110,6 +110,33 @@ textarea {
     border-color: var(--amber);
 }
 
+.card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 36px;
+}
+
+.icon-btn {
+    display: grid;
+    place-items: center;
+    /* 44px hit area without growing the card's header row. */
+    width: 44px;
+    height: 44px;
+    margin: -10px -10px -10px 0;
+    padding: 0;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    color: rgb(190 198 210);
+}
+
+.icon-btn:active {
+    background: var(--panel-2);
+    color: var(--text);
+}
+
 .card-label {
     font-size: 12px;
     letter-spacing: 0.08em;
