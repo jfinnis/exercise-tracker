@@ -124,7 +124,7 @@ export async function runCommit(options: CommitOptions = {}): Promise<ExitCode> 
                 ? (target: Database) => runNextApp(target, [])
                 : options.publish
         if (publish !== null) {
-            process.stdout.write('\nRefreshing the app snapshot...\n')
+            process.stdout.write('\nRefreshing the app snapshot and publishing it...\n')
             if (publish(db) !== 0) {
                 process.stderr.write(
                     '\nThe session was committed, but the app snapshot was not published.\n'
@@ -365,7 +365,10 @@ export function runNextApp(db: Database, args: string[], deps: NextAppDeps = {})
     const distDir = deps.distDir ?? DEFAULT_DIST_DIR
 
     // Vite empties its outDir, so the build must finish before the snapshot is
-    // written or the deployed site would be missing the data it fetches.
+    // written or the deployed site would be missing the data it fetches. Both
+    // subprocesses capture their output, so announce each step first — otherwise
+    // a slow build or upload looks like a hung terminal.
+    process.stdout.write('Building the app (vite build)...\n')
     const built = (deps.build ?? (() => buildApp()))()
     if (!built.ok) {
         const reason = built.error === undefined ? 'build failed' : built.error
@@ -395,6 +398,7 @@ export function runNextApp(db: Database, args: string[], deps: NextAppDeps = {})
         return 1
     }
 
+    process.stdout.write('Uploading to Cloudflare Pages (wrangler pages deploy)...\n')
     const deployed = (deps.deploy ?? deployDist)(config.config, distDir)
     if (!deployed.ok) {
         const reason = deployed.error === undefined ? 'deploy failed' : deployed.error

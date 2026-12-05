@@ -100,7 +100,7 @@ function prescription(pairs: [string, string][]): Record<Period, SupersetGroup[]
 
     return {
         // Period A: 4 blocks of 2, repping ex1 → 60s → ex2 → 60s → round 2.
-        A: pairGroups(3, 13, 15, 60, 60),
+        A: pairGroups(3, 13, 15, 60, 90),
         // Period B: same blocks, no rest between the pair, 60s between rounds.
         B: pairGroups(4, 10, 12, 0, 60),
         // Period C: 2 blocks of 4 (the typed pairs merged in order), all

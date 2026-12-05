@@ -107,6 +107,38 @@ describe('runNextApp', () => {
         expect(deploy.calls[0]?.distDir).toBe(distDir)
     })
 
+    test('announces the build and upload steps before each one runs', () => {
+        const distDir = tempDist()
+        const out: string[] = []
+        const stdoutWrite = process.stdout.write.bind(process.stdout)
+        process.stdout.write = ((chunk: Uint8Array | string) => {
+            out.push(chunk.toString())
+            return true
+        }) as typeof process.stdout.write
+        try {
+            const seenAtBuild: string[] = []
+            const seenAtDeploy: string[] = []
+            const code = runNextApp(seededDb(), [], {
+                env: ENV,
+                distDir,
+                build: () => {
+                    seenAtBuild.push(out.join(''))
+                    return { ok: true, output: '' }
+                },
+                deploy: () => {
+                    seenAtDeploy.push(out.join(''))
+                    return { ok: true, url: 'https://w-7f3k9q.pages.dev', output: '' }
+                },
+            })
+
+            expect(code).toBe(0)
+            expect(seenAtBuild[0]).toContain('Building the app')
+            expect(seenAtDeploy[0]).toContain('Uploading to Cloudflare Pages')
+        } finally {
+            process.stdout.write = stdoutWrite
+        }
+    })
+
     test('honours the same overrides as next, including --routine with --week', () => {
         const distDir = tempDist()
         const deploy = deployStub()
