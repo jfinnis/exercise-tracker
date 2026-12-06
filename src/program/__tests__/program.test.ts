@@ -7,13 +7,13 @@ function groupsFor(period: Period) {
 }
 
 describe('rep ranges per Period (ADR-0014)', () => {
-    test('Period A prescribes 3 sets of 13–15 with 60s rests', () => {
+    test('Period A prescribes 3 sets of 13–15 with 60s/90s rests', () => {
         for (const group of groupsFor('A')) {
             expect(group.sets).toBe(3)
             expect(group.repsMin).toBe(13)
             expect(group.reps).toBe(15)
             expect(group.restBetweenExercises).toBe(60)
-            expect(group.restBetweenRounds).toBe(60)
+            expect(group.restBetweenRounds).toBe(90)
         }
     })
 

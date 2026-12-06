@@ -70,8 +70,8 @@ export function periodForWeek(week: number): Period | null {
 
 /**
  * The volume ramp, confirmed against the user's own performed history:
- * - Period A = 3 x 13–15, 60s between exercises and between rounds (weeks 1–2,
- *   2026-09-27 → 10-08: every exercise at 3 sets targeting 15 reps).
+ * - Period A = 3 x 13–15, 60s between exercises and 90s between rounds
+ *   (weeks 1–2, 2026-09-27 → 10-08: every exercise at 3 sets targeting 15 reps).
  * - Period B = 4 x 10–12, no rest between the pair, 60s between rounds (weeks
  *   3–4, 2026-10-14 → 10-20: every exercise at 4 sets targeting 12 reps).
  * - Period C = 5 x 8–10, all back-to-back, rest between rounds only.
@@ -99,7 +99,7 @@ function prescription(pairs: [string, string][]): Record<Period, SupersetGroup[]
         }))
 
     return {
-        // Period A: 4 blocks of 2, repping ex1 → 60s → ex2 → 60s → round 2.
+        // Period A: 4 blocks of 2, repping ex1 → 60s → ex2 → 90s → round 2.
         A: pairGroups(3, 13, 15, 60, 90),
         // Period B: same blocks, no rest between the pair, 60s between rounds.
         B: pairGroups(4, 10, 12, 0, 60),

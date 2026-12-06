@@ -1,3 +1,4 @@
+import type { Period, Routine } from '../../src/program/program.ts'
 import type { Snapshot } from '../../src/snapshot.ts'
 import { buildCaptureEmail, buildMailtoHref, noteText } from './email.ts'
 import {
@@ -24,6 +25,8 @@ import {
     editCompleted,
     finish,
     insertAdhocExercise,
+    moveBlock,
+    normalizeBlockOrder,
     parkExercise,
     resume,
     type SessionState,
@@ -73,6 +76,8 @@ let overlay: Overlay = null
 let editing: Editing | null = null
 let editingAddress = false
 let previewOpen = false
+/** Today's block order (0-based group indices), chosen on the preview screen. */
+let blockOrder: number[] | null = null
 let flash: string | null = null
 let flashTimer: ReturnType<typeof setTimeout> | null = null
 /** Ticks since the last time-based save; localStorage is written every 5s, not every second. */
@@ -119,6 +124,19 @@ function esc(value: string): string {
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;')
+}
+
+/** The Routine and Period the start screen is about to run. */
+function currentPlan(): { routine: Routine; period: Period } | null {
+    if (snapshot === null) return null
+    const routine = snapshot.program.find(candidate => candidate.name === snapshot?.derived.routine)
+    return routine === undefined ? null : { routine, period: snapshot.derived.period }
+}
+
+/** Today's block order, falling back to Program order when nothing was chosen. */
+function orderedBlockIndices(plan: { routine: Routine; period: Period }): number[] {
+    const count = plan.routine.periodGroups[plan.period].length
+    return normalizeBlockOrder(count, blockOrder ?? undefined)
 }
 
 /** Build version in the corner of the shell screens (injected from package.json). */
@@ -406,29 +424,50 @@ function restCopy(group: { restBetweenExercises: number; restBetweenRounds: numb
     return `${between}, ${rounds}`
 }
 
-/** Read-only preview of the prescribed exercises, grouped exactly as the Program is. */
+/**
+ * Preview and pre-session block order. Blocks are the unit of reordering — the
+ * arrows move a whole superset together — because the circuit only makes sense
+ * with its exercises in the Program's order.
+ */
 function previewSheet(): string {
     if (!previewOpen || snapshot === null) return ''
-    const routine = snapshot.program.find(candidate => candidate.name === snapshot?.derived.routine)
-    if (routine === undefined) return ''
-    const groups = routine.periodGroups[snapshot.derived.period]
+    const plan = currentPlan()
+    if (plan === null) return ''
+    const { routine, period } = plan
+    const groups = routine.periodGroups[period]
+    const order = orderedBlockIndices(plan)
+    const rearranged = order.some((groupIndex, position) => groupIndex !== position)
 
     return `
         <div class="backdrop" data-action="overlay-close">
             <div class="sheet" data-action="noop">
-                <h3>${esc(routine.name)} · Week ${snapshot.derived.week} · Period ${snapshot.derived.period}</h3>
-                ${groups
-                    .map(
-                        (group, index) => `
-                    <div class="preview-block">
-                        <div class="preview-head">Block ${index + 1} · ${group.sets} × ${group.repsMin}–${group.reps}</div>
+                <h3>${esc(routine.name)} · Week ${snapshot.derived.week} · Period ${period}</h3>
+                <span class="meta-line">Move blocks with the arrows to set today's order. Exercises within a block stay together.</span>
+                ${order
+                    .map((groupIndex, position) => {
+                        const group = groups[groupIndex]
+                        if (group === undefined) return ''
+                        return `
+                    <div class="preview-block" data-block-pos="${position}" data-block-index="${groupIndex}">
+                        <div class="preview-head">
+                            <span>Block ${position + 1} · ${group.sets} × ${group.repsMin}–${group.reps}</span>
+                            <span class="preview-controls">
+                                <button class="preview-move" type="button" data-action="block-up"
+                                    data-block-pos="${position}" aria-label="Move block ${position + 1} earlier"
+                                    ${position === 0 ? 'disabled' : ''}>↑</button>
+                                <button class="preview-move" type="button" data-action="block-down"
+                                    data-block-pos="${position}" aria-label="Move block ${position + 1} later"
+                                    ${position === order.length - 1 ? 'disabled' : ''}>↓</button>
+                            </span>
+                        </div>
                         ${group.exercises.map(exercise => `<div class="preview-ex">${esc(exercise)}</div>`).join('')}
                         <div class="preview-rest">${restCopy(group)}</div>
                     </div>
                 `
-                    )
+                    })
                     .join('')}
-                <button class="pill wide" type="button" data-action="overlay-close">Close</button>
+                ${rearranged ? '<button class="pill" type="button" data-action="block-order-reset">Reset to Program order</button>' : ''}
+                <button class="pill wide" type="button" data-action="overlay-close">Done</button>
             </div>
         </div>
     `
@@ -472,7 +511,7 @@ function renderStart(): void {
                 <div class="routine-row">
                     <h1 class="routine-name">${esc(derived.routine)}</h1>
                     <button class="icon-btn" type="button" data-action="preview"
-                        aria-label="Preview the exercises" title="Preview the exercises">
+                        aria-label="Preview or reorder blocks" title="Preview or reorder blocks">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none"
                             stroke="currentColor" stroke-width="2" stroke-linecap="round"
                             stroke-linejoin="round" aria-hidden="true">
@@ -574,13 +613,14 @@ function renderFinished(): void {
 
 function startSessionFromSnapshot(): void {
     if (snapshot === null || session !== null) return
-    const routine = snapshot.program.find(candidate => candidate.name === snapshot?.derived.routine)
-    if (routine === undefined) return
+    const plan = currentPlan()
+    if (plan === null) return
     session = startSession({
-        routine,
+        routine: plan.routine,
         week: snapshot.derived.week,
-        period: snapshot.derived.period,
+        period: plan.period,
         anchors: snapshot.anchors,
+        blockOrder: orderedBlockIndices(plan),
     })
     awaitingSend = false
     overlay = null
@@ -647,6 +687,23 @@ function handleAction(event: MouseEvent): void {
     }
     if (action === 'preview') {
         previewOpen = true
+        render()
+        return
+    }
+    if (action === 'block-up' || action === 'block-down') {
+        const plan = currentPlan()
+        const position = Number(target.dataset.blockPos)
+        if (plan === null || !Number.isInteger(position)) return
+        const order = orderedBlockIndices(plan)
+        blockOrder =
+            action === 'block-up'
+                ? moveBlock(order, position, position - 1, false)
+                : moveBlock(order, position, position + 1, true)
+        render()
+        return
+    }
+    if (action === 'block-order-reset') {
+        blockOrder = null
         render()
         return
     }
@@ -886,6 +943,8 @@ async function boot(): Promise<void> {
     session = null
     overlay = null
     editing = null
+    previewOpen = false
+    blockOrder = null
     stored = loadSession(store)
     address = loadAddress(store)
     awaitingSend = false

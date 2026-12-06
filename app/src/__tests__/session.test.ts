@@ -8,6 +8,8 @@ import {
     editCompleted,
     finish,
     insertAdhocExercise,
+    moveBlock,
+    normalizeBlockOrder,
     parkExercise,
     prescriptionFor,
     resume,
@@ -94,13 +96,62 @@ describe('buildQueue', () => {
             repsMax: 15,
             restAfter: 60,
         })
-        expect(queue[1]).toMatchObject({ exercise: 'DB Lying Leg Curl', restAfter: 60 })
+        expect(queue[1]).toMatchObject({ exercise: 'DB Lying Leg Curl', restAfter: 90 })
         expect(queue[2]).toMatchObject({ exercise: 'BB Squat', setNum: 2 })
     })
 
     test('prescription string matches the draft subject volume', () => {
         expect(prescriptionFor(routineNamed('Arms C'), 'C')).toBe('5x10')
         expect(prescriptionFor(routineNamed('Arms C'), 'A')).toBe('3x15')
+    })
+
+    test('a block order changes which block runs first, keeping each block intact', () => {
+        // Legs A Period A: 1 = BB Squat + DB Lying Leg Curl, 2 = DB Lunge + RDL,
+        // 3 = Leg Press + Stand Leg Curl, 4 = DB Calf Raise 1L + Calf Press.
+        const queue = buildQueue(routineNamed('Legs A'), 'A', [3, 0, 2, 1])
+        expect(queue).toHaveLength(24)
+
+        expect(queue[0]).toMatchObject({ block: 1, exercise: 'DB Calf Raise 1L', setNum: 1 })
+        expect(queue[1]).toMatchObject({ block: 1, exercise: 'Calf Press' })
+        expect(queue[6]).toMatchObject({ block: 2, exercise: 'BB Squat', setNum: 1 })
+        expect(queue[7]).toMatchObject({ block: 2, exercise: 'DB Lying Leg Curl' })
+        expect(queue[12]).toMatchObject({ block: 3, exercise: 'Leg Press' })
+        expect(queue[18]).toMatchObject({ block: 4, exercise: 'DB Lunge' })
+    })
+
+    test('startSession uses the chosen block order', () => {
+        const state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 6,
+            period: 'C',
+            anchors: {},
+            blockOrder: [1, 0],
+        })
+        expect(state.queue[0]).toMatchObject({ block: 1, exercise: 'Leg Press' })
+        expect(state.queue[20]).toMatchObject({ block: 2, exercise: 'BB Squat' })
+    })
+
+    test('an invalid block order falls back to Program order', () => {
+        expect(normalizeBlockOrder(3, [2, 0, 1])).toEqual([2, 0, 1])
+        expect(normalizeBlockOrder(3, undefined)).toEqual([0, 1, 2])
+        expect(normalizeBlockOrder(3, [0, 0, 2])).toEqual([0, 1, 2])
+        expect(normalizeBlockOrder(3, [0, 1])).toEqual([0, 1, 2])
+        expect(normalizeBlockOrder(3, [0, 1, 3])).toEqual([0, 1, 2])
+    })
+})
+
+describe('moveBlock', () => {
+    test('inserts before or after the target depending on the drop side', () => {
+        expect(moveBlock([0, 1, 2, 3], 0, 2, false)).toEqual([1, 0, 2, 3])
+        expect(moveBlock([0, 1, 2, 3], 0, 2, true)).toEqual([1, 2, 0, 3])
+        expect(moveBlock([0, 1, 2, 3], 3, 1, false)).toEqual([0, 3, 1, 2])
+        expect(moveBlock([0, 1, 2, 3], 3, 1, true)).toEqual([0, 1, 3, 2])
+    })
+
+    test('moving onto itself or out of range leaves the order alone', () => {
+        expect(moveBlock([0, 1, 2], 1, 1, true)).toEqual([0, 1, 2])
+        expect(moveBlock([0, 1, 2], -1, 1, false)).toEqual([0, 1, 2])
+        expect(moveBlock([0, 1, 2], 0, 3, false)).toEqual([0, 1, 2])
     })
 })
 

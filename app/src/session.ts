@@ -9,9 +9,10 @@ import { parseSetToken } from './sets.ts'
  * functions with plain objects. The clock is never read here — `tick` receives
  * elapsed seconds — so a session is fully reproducible.
  *
- * The walk is the Program's literal circuit order: one screen per set, in the
- * order the book supersets the exercises, with the prescribed rest recorded on
- * the step that precedes it.
+ * The walk is the Program's circuit order: one screen per set, in the order the
+ * book supersets the exercises, with the prescribed rest recorded on the step
+ * that precedes it. Whole blocks may be reordered before the session starts
+ * (the preview screen); exercises within a block never change order.
  */
 
 /** Rest offered after a one-off ad-hoc set; those exercises have no prescription. */
@@ -70,6 +71,12 @@ export interface StartInput {
     week: number
     period: Period
     anchors: Record<string, SnapshotAnchor>
+    /**
+     * 0-based group indices in the order to perform them (chosen on the preview
+     * screen). Blocks stay intact; omitted or invalid falls back to Program
+     * order.
+     */
+    blockOrder?: number[]
 }
 
 /** `5x10` (or `3x15+4x12` if a Routine ever mixes volumes within a Period). */
@@ -79,20 +86,72 @@ export function prescriptionFor(routine: Routine, period: Period): string {
 }
 
 /**
+ * Today's block order as a permutation of 0-based group indices. Anything
+ * missing, the wrong length, duplicated, or out of range falls back to Program
+ * order rather than dropping a block.
+ */
+export function normalizeBlockOrder(count: number, order?: readonly number[]): number[] {
+    const natural = Array.from({ length: count }, (_, index) => index)
+    if (order === undefined || order.length !== count) return natural
+    const seen = new Set<number>()
+    for (const index of order) {
+        if (!Number.isInteger(index) || index < 0 || index >= count || seen.has(index)) {
+            return natural
+        }
+        seen.add(index)
+    }
+    return [...order]
+}
+
+/**
+ * Move the block at `from` to the gap next to the block currently at `to`.
+ * Used by both the pre-session order and, later, mid-session block moves. With
+ * `placeAfter`, the moved block lands after `to`; otherwise before it.
+ */
+export function moveBlock(
+    order: readonly number[],
+    from: number,
+    to: number,
+    placeAfter: boolean
+): number[] {
+    if (from < 0 || from >= order.length || to < 0 || to >= order.length || from === to) {
+        return [...order]
+    }
+    const next = [...order]
+    const [moved] = next.splice(from, 1)
+    if (moved === undefined) return [...order]
+    let insertAt = to
+    if (from < to) insertAt -= 1
+    if (placeAfter) insertAt += 1
+    next.splice(insertAt, 0, moved)
+    return next
+}
+
+/**
  * One step per set in circuit order. Within a group, every exercise in a round
  * is followed by `restBetweenExercises`, except the last, which gets
  * `restBetweenRounds` — so Period A rests after both exercises of a pair while
  * Periods B/C go straight from the first exercise to the second.
+ *
+ * `blockOrder` reorders whole blocks without changing their contents; block
+ * numbers reflect the performed order (the first block you do is Block 1).
  */
-export function buildQueue(routine: Routine, period: Period): Step[] {
+export function buildQueue(
+    routine: Routine,
+    period: Period,
+    blockOrder?: readonly number[]
+): Step[] {
+    const groups = routine.periodGroups[period]
     const steps: Step[] = []
-    routine.periodGroups[period].forEach((group, groupIndex) => {
+    normalizeBlockOrder(groups.length, blockOrder).forEach((groupIndex, position) => {
+        const group = groups[groupIndex]
+        if (group === undefined) return
         for (let round = 1; round <= group.sets; round++) {
             group.exercises.forEach((exercise, exerciseIndex) => {
                 const lastOfRound = exerciseIndex === group.exercises.length - 1
                 const range = repRangeFor(exercise)
                 steps.push({
-                    block: groupIndex + 1,
+                    block: position + 1,
                     exercise,
                     setNum: round,
                     totalSets: group.sets,
@@ -185,7 +244,7 @@ export function prefill(state: SessionState): SessionState {
 
 /** Build a fresh session and prefill its first set. */
 export function startSession(input: StartInput): SessionState {
-    const queue = buildQueue(input.routine, input.period)
+    const queue = buildQueue(input.routine, input.period, input.blockOrder)
     const state: SessionState = {
         routine: input.routine.name,
         week: input.week,
