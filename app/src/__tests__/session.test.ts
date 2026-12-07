@@ -10,8 +10,9 @@ import {
     insertAdhocExercise,
     moveBlock,
     normalizeBlockOrder,
-    parkExercise,
     prescriptionFor,
+    remainingBlocks,
+    reorderRemainingBlocks,
     resume,
     setReps,
     setWeight,
@@ -423,22 +424,88 @@ describe('exceptions', () => {
         expect(state.weight).toBeNull()
     })
 
-    test('park moves the remaining sets of the current exercise to the end', () => {
-        let state = startSession({
-            routine: synthetic(['BB Squat', 'RDL']),
+    test('remainingBlocks lists the blocks still ahead, in order', () => {
+        const state = startSession({
+            routine: routineNamed('Legs A'),
             week: 6,
             period: 'C',
-            anchors: { 'bb squat': anchor(['150x10']), rdl: anchor(['50x10']) },
+            anchors: {},
         })
-        state = parkExercise(state)
-        expect(state.queue.map(step => step.exercise)).toEqual([
-            'RDL',
-            'RDL',
-            'BB Squat',
-            'BB Squat',
+        expect(remainingBlocks(state)).toEqual([
+            {
+                block: 1,
+                exercises: ['BB Squat', 'DB Lying Leg Curl', 'DB Lunge', 'RDL'],
+                sets: 5,
+                repsMin: 8,
+                repsMax: 10,
+                inProgress: false,
+            },
+            {
+                block: 2,
+                exercises: ['Leg Press', 'Stand Leg Curl', 'DB Calf Raise 1L', 'Calf Press'],
+                sets: 5,
+                repsMin: 8,
+                repsMax: 10,
+                inProgress: false,
+            },
         ])
-        expect(state.exceptions).toEqual(['parked BB Squat to end'])
-        expect(currentStep(state)?.exercise).toBe('RDL')
+    })
+
+    test('reordering blocks moves whole blocks and switches the current step', () => {
+        const state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+        const reordered = reorderRemainingBlocks(state, [2, 1])
+
+        expect(currentStep(reordered)?.exercise).toBe('Leg Press')
+        expect(remainingBlocks(reordered).map(block => block.block)).toEqual([2, 1])
+        // Block contents and internal order are untouched.
+        expect(reordered.queue.slice(0, 8).map(step => step.exercise)).toEqual([
+            'Leg Press',
+            'Stand Leg Curl',
+            'DB Calf Raise 1L',
+            'Calf Press',
+            'Leg Press',
+            'Stand Leg Curl',
+            'DB Calf Raise 1L',
+            'Calf Press',
+        ])
+    })
+
+    test('a block already in progress can move later without losing its recorded sets', () => {
+        let state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 6,
+            period: 'C',
+            anchors: blockOneAnchors(),
+        })
+        state = confirm(state) // BB Squat set 1 is recorded; block 1 is in progress.
+
+        const reordered = reorderRemainingBlocks(state, [2, 1])
+        expect(reordered.completed.map(set => set.exercise)).toEqual(['BB Squat'])
+        expect(currentStep(reordered)).toMatchObject({ block: 2, exercise: 'Leg Press' })
+        expect(remainingBlocks(reordered)[1]).toMatchObject({ block: 1, inProgress: true })
+        // The recorded set stays in the untouched prefix; block 1's 19 remaining
+        // steps still follow block 2.
+        expect(reordered.queue[0]).toMatchObject({ block: 1, exercise: 'BB Squat' })
+        expect(
+            reordered.queue.slice(reordered.index).filter(step => step.block === 1)
+        ).toHaveLength(19)
+    })
+
+    test('an order that is not a permutation of the remaining blocks is ignored', () => {
+        const state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+        expect(reorderRemainingBlocks(state, [1])).toBe(state)
+        expect(reorderRemainingBlocks(state, [1, 1])).toBe(state)
+        expect(reorderRemainingBlocks(state, [2, 1, 1])).toBe(state)
     })
 
     test('ad-hoc exercises interrupt the circuit and it resumes afterwards', () => {

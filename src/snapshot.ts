@@ -99,7 +99,7 @@ export function buildSnapshot(db: Database, plan: SnapshotPlan, generatedAt: str
         .all() as ExerciseRow[]
 
     // The most recent Session containing this exercise — deliberately not the
-    // most recent Session of its Routine: a substituted or parked exercise must
+    // most recent Session of its Routine: a substituted exercise must
     // still anchor from whenever it was last actually performed (ADR-0010's
     // "don't resurrect" rule applies only to the draft's opening line).
     const latestSession = db.query(`

@@ -73,7 +73,7 @@ A pre-filled capture email that `next --draft` appends to the capture account's 
 _Avoid_: Template, skeleton, boilerplate.
 
 **Guided session**:
-An interactive, one-set-at-a-time walkthrough of the next Routine on the phone: it steps through the Period's superset groups in circuit order (whole blocks can be reordered on the preview screen before starting; exercises within a block stay together), times the Session duration (with pause) and informational rest countdowns, prefills each set's weight and reps from the Snapshot and the preceding set, and at finish composes a capture email handed to the phone's mail app to send. A client of the capture email grammar, never a direct write path to the database.
+An interactive, one-set-at-a-time walkthrough of the next Routine on the phone: it steps through the Period's superset groups in circuit order (whole blocks can be reordered before starting or mid-session; exercises within a block stay together), times the Session duration (with pause) and informational rest countdowns, prefills each set's weight and reps from the Snapshot and the preceding set, and at finish composes a capture email handed to the phone's mail app to send. A client of the capture email grammar, never a direct write path to the database.
 _Avoid_: Live workout, workout runner, app session.
 
 **Snapshot**:

@@ -27,7 +27,8 @@ import {
     insertAdhocExercise,
     moveBlock,
     normalizeBlockOrder,
-    parkExercise,
+    remainingBlocks,
+    reorderRemainingBlocks,
     resume,
     type SessionState,
     setReps,
@@ -303,6 +304,7 @@ function render(): void {
     app.innerHTML = setScreenHtml(model, {
         overlay,
         catalog,
+        reorder: remainingBlocks(session),
         ...(editing === null
             ? {}
             : {
@@ -853,6 +855,9 @@ function handleAction(event: MouseEvent): void {
         case 'open-substitute':
             overlay = 'substitute'
             break
+        case 'open-reorder':
+            overlay = 'reorder'
+            break
         case 'open-adhoc':
             overlay = 'adhoc'
             break
@@ -875,10 +880,18 @@ function handleAction(event: MouseEvent): void {
             overlay = null
             break
         }
-        case 'park':
-            session = parkExercise(session)
-            overlay = null
+        case 'session-block-up':
+        case 'session-block-down': {
+            const position = Number(target.dataset.blockPos)
+            if (!Number.isInteger(position)) return
+            const order = remainingBlocks(session).map(block => block.block)
+            const moved =
+                action === 'session-block-up'
+                    ? moveBlock(order, position, position - 1, false)
+                    : moveBlock(order, position, position + 1, true)
+            session = reorderRemainingBlocks(session, moved)
             break
+        }
         case 'skip':
             session = skipExercise(session)
             overlay = null

@@ -12,14 +12,15 @@ import { parseSetToken } from './sets.ts'
  * The walk is the Program's circuit order: one screen per set, in the order the
  * book supersets the exercises, with the prescribed rest recorded on the step
  * that precedes it. Whole blocks may be reordered before the session starts
- * (the preview screen); exercises within a block never change order.
+ * (the preview screen) or mid-session (the actions drawer); exercises within a
+ * block never change order.
  */
 
 /** Rest offered after a one-off ad-hoc set; those exercises have no prescription. */
 export const ADHOC_REST_S = 60
 
 export interface Step {
-    /** 1-based superset block within the Routine. */
+    /** 1-based superset block in this session (Program order, as reordered before starting). */
     block: number
     exercise: string
     setNum: number
@@ -379,23 +380,103 @@ export function substituteExercise(state: SessionState, replacement: string): Se
     return prefill(next)
 }
 
-/** Move the remaining sets of this exercise to the end of the session. */
-export function parkExercise(state: SessionState): SessionState {
-    const step = state.queue[state.index]
-    if (step === undefined) return state
-    const before = state.queue.slice(0, state.index)
-    const rest = state.queue
-        .slice(state.index)
-        .filter(candidate => candidate.exercise !== step.exercise)
-    const parked = state.queue
-        .slice(state.index)
-        .filter(candidate => candidate.exercise === step.exercise)
-    const next: SessionState = {
-        ...state,
-        queue: [...before, ...rest, ...parked],
-        exceptions: withException(state, `parked ${step.exercise} to end`),
+/** One block with work still ahead of it, for the mid-session reorder sheet. */
+export interface RemainingBlock {
+    /** Stable block id from the queue (its number in the pre-session order). */
+    block: number
+    exercises: string[]
+    sets: number
+    repsMin: number
+    repsMax: number
+    /** True when some sets of this block are already recorded today. */
+    inProgress: boolean
+}
+
+/**
+ * The blocks from the current step onward, in the order they will be performed.
+ * A block appears once no matter how many of its sets remain; exercise names are
+ * deduplicated but keep their Program order. Blocks already finished are gone.
+ */
+export function remainingBlocks(state: SessionState): RemainingBlock[] {
+    const blocks = new Map<number, RemainingBlock>()
+    const order: number[] = []
+    for (let i = state.index; i < state.queue.length; i++) {
+        const step = state.queue[i]
+        if (step === undefined) continue
+        let block = blocks.get(step.block)
+        if (block === undefined) {
+            block = {
+                block: step.block,
+                exercises: [],
+                sets: step.totalSets,
+                repsMin: step.repsMin,
+                repsMax: step.repsMax,
+                inProgress: false,
+            }
+            blocks.set(step.block, block)
+            order.push(step.block)
+        }
+        if (!block.exercises.includes(step.exercise)) block.exercises.push(step.exercise)
     }
-    return prefill(next)
+
+    const started = new Set<number>()
+    for (let i = 0; i < state.index; i++) {
+        const step = state.queue[i]
+        if (step !== undefined) started.add(step.block)
+    }
+    return order.map(id => {
+        const block = blocks.get(id)
+        if (block === undefined) throw new Error(`missing block ${id}`)
+        return { ...block, inProgress: started.has(id) }
+    })
+}
+
+/** Whether `order` is a permutation of `values` (same members, no repeats). */
+function isPermutation<T>(values: readonly T[], order: readonly T[]): boolean {
+    if (order.length !== values.length) return false
+    const available = new Set(values)
+    const seen = new Set<T>()
+    for (const value of order) {
+        if (!available.has(value) || seen.has(value)) return false
+        seen.add(value)
+    }
+    return true
+}
+
+/**
+ * Reorder the blocks still ahead of the current step. The queue prefix keeps
+ * the already-performed sets and their step order untouched; each block's
+ * remaining steps move together. `order` lists the block ids in the desired
+ * sequence and must be a permutation of the remaining blocks.
+ */
+export function reorderRemainingBlocks(
+    state: SessionState,
+    order: readonly number[]
+): SessionState {
+    const remaining = remainingBlocks(state).map(block => block.block)
+    if (!isPermutation(remaining, order)) return state
+
+    const byBlock = new Map<number, Step[]>()
+    for (let i = state.index; i < state.queue.length; i++) {
+        const step = state.queue[i]
+        if (step === undefined) continue
+        const steps = byBlock.get(step.block)
+        if (steps === undefined) {
+            byBlock.set(step.block, [step])
+        } else {
+            steps.push(step)
+        }
+    }
+
+    const reordered: Step[] = []
+    for (const id of order) {
+        const steps = byBlock.get(id)
+        if (steps !== undefined) reordered.push(...steps)
+    }
+    return prefill({
+        ...state,
+        queue: [...state.queue.slice(0, state.index), ...reordered],
+    })
 }
 
 /**
@@ -464,7 +545,7 @@ export function editCompleted(
 }
 
 /**
- * Step back one set. Queue-editing exceptions (skip/park/substitute) are not
+ * Step back one set. Queue-editing exceptions (skip/substitute) are not
  * rewound — the note already records them — but the set itself is un-recorded.
  */
 export function undoLastSet(state: SessionState): SessionState {

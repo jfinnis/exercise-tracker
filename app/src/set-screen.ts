@@ -1,3 +1,4 @@
+import type { RemainingBlock } from './session.ts'
 import type { SetViewModel } from './view.ts'
 
 /**
@@ -10,12 +11,14 @@ import type { SetViewModel } from './view.ts'
  * handled by the controller in `main.ts`.
  */
 
-export type Overlay = 'actions' | 'substitute' | 'adhoc' | 'history' | 'keypad' | null
+export type Overlay = 'actions' | 'substitute' | 'adhoc' | 'history' | 'keypad' | 'reorder' | null
 
 export interface RenderOptions {
     overlay: Overlay
     /** Candidate exercises for substitute / ad-hoc. */
     catalog: string[]
+    /** Remaining blocks for the mid-session reorder sheet. */
+    reorder?: RemainingBlock[]
     /** Keypad prefill and heading. */
     keypad?: { title: string; value: string; numeric: boolean }
 }
@@ -145,13 +148,56 @@ function overlay(view: SetViewModel, options: RenderOptions): string {
                 <div class="sheet" data-action="noop">
                     <h3>Actions for ${esc(view.exercise)}</h3>
                     <button class="drawer-btn" type="button" data-action="open-substitute">⇄ Substitute exercise</button>
-                    <button class="drawer-btn" type="button" data-action="park">⤵ Park to end of session</button>
+                    ${
+                        (options.reorder?.length ?? 0) > 1
+                            ? '<button class="drawer-btn" type="button" data-action="open-reorder">↕ Reorder remaining blocks</button>'
+                            : ''
+                    }
                     <button class="drawer-btn" type="button" data-action="open-adhoc">＋ Insert ad-hoc exercise</button>
                     <button class="drawer-btn danger" type="button" data-action="skip">✕ Skip ${esc(view.exercise)} today</button>
                     <button class="drawer-btn" type="button" data-action="history">
                         ✎ Completed sets (${view.completedCount})
                     </button>
                     <button class="pill wide" type="button" data-action="overlay-close">Cancel</button>
+                </div>
+            </div>
+        `
+    }
+
+    if (options.overlay === 'reorder') {
+        const blocks = options.reorder ?? []
+        return `
+            <div class="backdrop" data-action="overlay-close">
+                <div class="sheet" data-action="noop">
+                    <h3>Reorder remaining blocks</h3>
+                    <span class="meta-line">Move whole blocks with the arrows. Exercises within a block stay together.</span>
+                    ${
+                        blocks.length === 0
+                            ? '<span class="drawer-sub">No blocks left.</span>'
+                            : blocks
+                                  .map(
+                                      (block, position) => `
+                        <div class="preview-block">
+                            <div class="preview-head">
+                                <span>Block ${block.block} · ${block.sets} × ${block.repsMin}–${block.repsMax}${
+                                    block.inProgress ? ' · in progress' : ''
+                                }</span>
+                                <span class="preview-controls">
+                                    <button class="preview-move" type="button" data-action="session-block-up"
+                                        data-block-pos="${position}" aria-label="Move block ${block.block} earlier"
+                                        ${position === 0 ? 'disabled' : ''}>↑</button>
+                                    <button class="preview-move" type="button" data-action="session-block-down"
+                                        data-block-pos="${position}" aria-label="Move block ${block.block} later"
+                                        ${position === blocks.length - 1 ? 'disabled' : ''}>↓</button>
+                                </span>
+                            </div>
+                            ${block.exercises.map(exercise => `<div class="preview-ex">${esc(exercise)}</div>`).join('')}
+                        </div>
+                    `
+                                  )
+                                  .join('')
+                    }
+                    <button class="pill wide" type="button" data-action="overlay-close">Done</button>
                 </div>
             </div>
         `
