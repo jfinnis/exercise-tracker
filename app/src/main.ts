@@ -1,5 +1,6 @@
 import type { Period, Routine } from '../../src/program/program.ts'
 import type { Snapshot } from '../../src/snapshot.ts'
+import { type ClockAnchor, resetClock, wholeSecondsSince } from './clock.ts'
 import { buildCaptureEmail, buildMailtoHref, noteText } from './email.ts'
 import {
     clearRestNotification,
@@ -81,8 +82,8 @@ let previewOpen = false
 let blockOrder: number[] | null = null
 let flash: string | null = null
 let flashTimer: ReturnType<typeof setTimeout> | null = null
-/** Ticks since the last time-based save; localStorage is written every 5s, not every second. */
-let ticksSinceSave = 0
+/** Whole seconds of session clock since the last time-based save (every 5s, not every tick). */
+let secondsSinceSave = 0
 let wakeLock: WakeLockSentinel | null = null
 let audio: AudioContext | null = null
 
@@ -173,23 +174,44 @@ async function copyText(text: string, message: string): Promise<void> {
 
 // ---------------------------------------------------------------- clock
 
-globalThis.setInterval(() => {
-    if (session === null || session.finished) return
+/**
+ * Timers are a request, not a schedule: a hidden or frozen tab gets throttled
+ * to roughly one callback a minute, or none at all when the phone's screen is
+ * off. So the clocks advance by measured wall-clock time rather than one
+ * second per callback (see clock.ts); a throttled gap is repaid in full the
+ * next time any callback runs, usually the visibility wake-up.
+ */
+const CLOCK_INTERVAL_MS = 250
+const SAVE_EVERY_S = 5
+const clockAnchor: ClockAnchor = { lastTickAtMs: performance.now() }
+
+globalThis.setInterval(advanceSessionClock, CLOCK_INTERVAL_MS)
+
+/** Catch the session clocks up to the real world, and ring if rest expired unseen. */
+function advanceSessionClock(): void {
+    if (session === null || session.finished || session.paused) {
+        resetClock(clockAnchor, performance.now())
+        return
+    }
+    const seconds = wholeSecondsSince(clockAnchor, performance.now())
+    if (seconds === 0) return
+
     const before = session.restRemainingS
-    session = tick(session, 1)
+    session = tick(session, seconds)
     if (session.restRemainingS === 0 && before !== 0) {
         signalRestDone()
         void showRestDoneNotification(nextLabel())
         render()
         return
     }
+
     updateClocks()
-    ticksSinceSave += 1
-    if (ticksSinceSave >= 5) {
-        ticksSinceSave = 0
+    secondsSinceSave += seconds
+    if (secondsSinceSave >= SAVE_EVERY_S) {
+        secondsSinceSave = 0
         persist()
     }
-}, 1000)
+}
 
 /** `DB Lying Leg Curl (set 2/3)` for a notification body, or null at the end. */
 function nextLabel(): string | null {
@@ -275,10 +297,15 @@ async function releaseWakeLock(): Promise<void> {
 }
 
 document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && session !== null && !session.finished) {
-        void acquireWakeLock()
-    }
+    if (document.visibilityState !== 'visible') return
+    // The page may have been throttled or frozen while hidden: settle the
+    // clocks first so the screen does not show stale rest time.
+    advanceSessionClock()
+    if (session !== null && !session.finished) void acquireWakeLock()
 })
+
+// Back/forward-cache restores can skip visibilitychange.
+globalThis.addEventListener('pageshow', () => advanceSessionClock())
 
 // ---------------------------------------------------------------- rendering
 
@@ -627,6 +654,7 @@ function startSessionFromSnapshot(): void {
     awaitingSend = false
     overlay = null
     editing = null
+    resetClock(clockAnchor, performance.now())
     void primeNotifications()
     void acquireWakeLock()
     render()
@@ -740,6 +768,7 @@ function handleAction(event: MouseEvent): void {
         stored = null
         overlay = null
         editing = null
+        resetClock(clockAnchor, performance.now())
         void acquireWakeLock()
         render()
         return
@@ -786,6 +815,7 @@ function handleAction(event: MouseEvent): void {
     }
     if (action === 'back') {
         session = resume(session)
+        resetClock(clockAnchor, performance.now())
         void acquireWakeLock()
         render()
         return
@@ -805,6 +835,7 @@ function handleAction(event: MouseEvent): void {
             break
         case 'pause':
             session = togglePause(session)
+            resetClock(clockAnchor, performance.now())
             break
         case 'weight-up':
             session = stepWeightBy(session, 1)
