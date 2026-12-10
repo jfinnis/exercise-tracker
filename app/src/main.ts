@@ -554,7 +554,7 @@ function renderStart(): void {
                     </button>
                 </div>
                 <span class="meta-line">Week ${derived.week} · Period ${derived.period} · ${esc(volume)}</span>
-                <span class="meta-line">${groups.length} blocks · ${exerciseCount} exercises · ${derived.origin === 'forced' ? 'forced' : 'derived'}</span>
+                <span class="meta-line">${groups.length} blocks · ${exerciseCount} exercises</span>
             </section>
 
             ${
