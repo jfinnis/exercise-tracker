@@ -81,49 +81,74 @@ export function periodForWeek(week: number): Period | null {
  * `reps` is the top of each range and is what the CLI prints; `repsMin` is the
  * bottom and exists only for the Guided session's drop rule (ADR-0014).
  */
-function prescription(pairs: [string, string][]): Record<Period, SupersetGroup[]> {
-    const pairGroups = (
-        sets: number,
-        repsMin: number,
-        reps: number,
-        restIn: number,
-        restRound: number
-    ) =>
-        pairs.map(([a, b]) => ({
-            exercises: [a, b],
-            sets,
-            repsMin,
-            reps,
-            restBetweenExercises: restIn,
-            restBetweenRounds: restRound,
-        }))
+interface PeriodPrescription {
+    sets: number
+    repsMin: number
+    reps: number
+    restBetweenExercises: number
+    restBetweenRounds: number
+}
 
-    return {
-        // Period A: 4 blocks of 2, repping ex1 → 60s → ex2 → 90s → round 2.
-        A: pairGroups(3, 13, 15, 60, 90),
-        // Period B: same blocks, no rest between the pair, 60s between rounds.
-        B: pairGroups(4, 10, 12, 0, 60),
-        // Period C: 2 blocks of 4 (the typed pairs merged in order), all
-        // back-to-back, rest between rounds.
-        C: [
-            {
-                exercises: pairs.slice(0, 2).flat(),
-                sets: 5,
-                repsMin: 8,
-                reps: 10,
-                restBetweenExercises: 0,
-                restBetweenRounds: 60,
-            },
-            {
-                exercises: pairs.slice(2).flat(),
-                sets: 5,
-                repsMin: 8,
-                reps: 10,
-                restBetweenExercises: 0,
-                restBetweenRounds: 60,
-            },
-        ],
+const PERIODS: Record<Period, PeriodPrescription> = {
+    A: { sets: 3, repsMin: 13, reps: 15, restBetweenExercises: 60, restBetweenRounds: 90 },
+    B: { sets: 4, repsMin: 10, reps: 12, restBetweenExercises: 0, restBetweenRounds: 60 },
+    C: { sets: 5, repsMin: 8, reps: 10, restBetweenExercises: 0, restBetweenRounds: 60 },
+}
+
+/**
+ * One entry in a Routine's typed plan: either a superset (the exercises cycled
+ * as rounds) or a standalone ab block that keeps its own set count in every
+ * Period instead of following the volume ramp.
+ */
+type PlanEntry = string[] | SoloBlock
+
+interface SoloBlock {
+    solo: string
+    sets: number
+}
+
+/** A standalone ab block: fixed sets across Periods, run as its own block. */
+function solo(exercise: string, sets = 3): SoloBlock {
+    return { solo: exercise, sets }
+}
+
+/**
+ * Build every Period's groups from one entry list. Periods A and B run each
+ * superset entry as its own block. Period C merges the superset entries in
+ * order (half + half) into back-to-back blocks. Solo blocks are appended after
+ * the supersets in every Period and never merged.
+ */
+function prescription(entries: PlanEntry[]): Record<Period, SupersetGroup[]> {
+    const supersets = entries.filter((entry): entry is string[] => Array.isArray(entry))
+    const solos = entries.filter((entry): entry is SoloBlock => !Array.isArray(entry))
+
+    const group = (exercises: string[], period: Period, sets?: number): SupersetGroup => {
+        const p = PERIODS[period]
+        return {
+            exercises,
+            sets: sets ?? p.sets,
+            repsMin: p.repsMin,
+            reps: p.reps,
+            restBetweenExercises: p.restBetweenExercises,
+            restBetweenRounds: p.restBetweenRounds,
+        }
     }
+
+    const groupsFor = (period: Period): SupersetGroup[] => {
+        const supersetGroups =
+            period === 'C'
+                ? [
+                      supersets.slice(0, Math.ceil(supersets.length / 2)).flat(),
+                      supersets.slice(Math.ceil(supersets.length / 2)).flat(),
+                  ]
+                      .filter(exercises => exercises.length > 0)
+                      .map(exercises => group(exercises, period))
+                : supersets.map(exercises => group(exercises, period))
+        const soloGroups = solos.map(entry => group([entry.solo], period, entry.sets))
+        return [...supersetGroups, ...soloGroups]
+    }
+
+    return { A: groupsFor('A'), B: groupsFor('B'), C: groupsFor('C') }
 }
 
 export const PROGRAM: Routine[] = [
@@ -139,10 +164,11 @@ export const PROGRAM: Routine[] = [
     {
         name: 'Arms B',
         periodGroups: prescription([
-            ['Cable Curl', 'DB Lying Ext'],
+            ['Cable Curl', 'Ab Rollout', 'DB Lying Ext'],
             ['Conc Curl', 'Tricep Kickback'],
             ['BB Reverse Curl', 'Tricep Dip'],
             ['DB Shoulder Press', 'DB Upright Row'],
+            solo('Side Plank'),
         ]),
     },
     {
@@ -166,10 +192,11 @@ export const PROGRAM: Routine[] = [
     {
         name: 'Arms D',
         periodGroups: prescription([
-            ['DB Incline Curl', 'Tricep Pushdown'],
+            ['DB Incline Curl', 'Ab Rollout', 'Tricep Pushdown'],
             ['Hammer Curl', 'DB Ohd Ext'],
             ['Preacher Curl', 'DB CG Press'],
             ['Military Press', 'Front2Lat Raise'],
+            solo('Hanging Leg Raise'),
         ]),
     },
     {

@@ -21,7 +21,8 @@ describe('loadKindFor', () => {
         expect(loadKindFor('CRUNCHES')).toBe('bodyweight')
         expect(loadKindFor('Leg Raise')).toBe('bodyweight')
         expect(loadKindFor('Donkey Calf Raise')).toBe('bodyweight')
-        expect(loadKindFor('Ab Roller')).toBe('bodyweight')
+        expect(loadKindFor('Ab Rollout')).toBe('bodyweight')
+        expect(loadKindFor('Hanging Leg Raise')).toBe('bodyweight')
     })
 
     test('recognizes timed holds', () => {
@@ -41,6 +42,12 @@ describe('repRangeFor', () => {
     test('Calf Press overrides the Period prescription', () => {
         expect(repRangeFor('Calf Press')).toEqual({ min: 30, max: 50 })
         expect(repRangeFor(' calf press ')).toEqual({ min: 30, max: 50 })
+    })
+
+    test('ab moves carry their own rep ranges across Periods', () => {
+        expect(repRangeFor('Ab Rollout')).toEqual({ min: 5, max: 10 })
+        expect(repRangeFor('Hanging Leg Raise')).toEqual({ min: 5, max: 10 })
+        expect(repRangeFor('Side Plank')).toBeNull()
     })
 
     test('everything else follows the Period', () => {

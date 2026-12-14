@@ -75,10 +75,13 @@ const PULLDOWN_ROW_MACHINE: Equipment = {
 /**
  * Rep ranges for exercises whose scheme doesn't follow the Period prescription.
  * Calf Press is a high-rep movement: the book's 13–15/10–12/8–10 never applies,
- * and the user works it in the 30–50 range in every Period.
+ * and the user works it in the 30–50 range in every Period. The ab moves are
+ * small bodyweight holds/reps that likewise don't fit the Period's rep targets.
  */
 const REP_RANGES: Record<string, RepRange> = {
     'calf press': { min: 30, max: 50 },
+    'ab rollout': { min: 5, max: 10 },
+    'hanging leg raise': { min: 5, max: 10 },
 }
 
 /**
@@ -100,7 +103,8 @@ const BODYWEIGHT = new Set([
     'side reach',
     'turkish situp',
     'donkey calf raise',
-    'ab roller',
+    'ab rollout',
+    'hanging leg raise',
 ])
 
 /**
