@@ -190,7 +190,8 @@ function anchoredWeight(anchor: SnapshotAnchor | undefined, exercise: string): n
 /**
  * Set the weight/reps for whatever step is at `index`, per the prefill chain:
  * the prior set of this exercise today (with the rep-range drop), else the
- * anchor's first set, else nothing. Reps always prefill the top of the range.
+ * anchor's first set, else nothing. Reps carry a prior value inside the
+ * current Period's range, otherwise they prefill its top — never above it.
  * Bodyweight and holds carry their prior value and never drop.
  */
 export function prefill(state: SessionState): SessionState {
@@ -233,12 +234,16 @@ export function prefill(state: SessionState): SessionState {
         }
         // A set that met the range sets the expectation for the next one; a
         // short set falls back to the prescribed target (the weight just
-        // dropped, so the target is the point of the next set).
-        next.reps = prior.reps >= step.repsMin ? prior.reps : step.repsMax
+        // dropped, so the target is the point of the next set). Reps never
+        // prefill above the current Period's top of range: an anchor from
+        // another Period (e.g. 15 reps in Period A) is clamped to repsMax.
+        next.reps = prior.reps >= step.repsMin ? Math.min(prior.reps, step.repsMax) : step.repsMax
     } else {
         next.weight = anchorSet?.weight ?? null
         next.reps =
-            anchorSet !== null && anchorSet.reps >= step.repsMin ? anchorSet.reps : step.repsMax
+            anchorSet !== null && anchorSet.reps >= step.repsMin
+                ? Math.min(anchorSet.reps, step.repsMax)
+                : step.repsMax
     }
     return next
 }

@@ -260,6 +260,53 @@ describe('prefill', () => {
         expect(state.weight).toBe(60)
         expect(state.reps).toBe(1)
     })
+
+    test('an anchor above the Period top of range is clamped to repsMax', () => {
+        const state = startSession({
+            routine: routineNamed('Arms A'),
+            week: 3,
+            period: 'B',
+            anchors: { 'db row 1a': anchor(['50x15', '50x15', '50x15']) },
+        })
+        expect(currentStep(state)).toMatchObject({
+            exercise: 'DB Row 1A',
+            repsMin: 10,
+            repsMax: 12,
+        })
+        expect(state.weight).toBe(50)
+        expect(state.reps).toBe(12)
+    })
+
+    test('an anchor inside the range is used; one below it falls back to repsMax', () => {
+        const inside = startSession({
+            routine: routineNamed('Arms A'),
+            week: 3,
+            period: 'B',
+            anchors: { 'db row 1a': anchor(['50x11']) },
+        })
+        expect(inside.reps).toBe(11)
+
+        const below = startSession({
+            routine: routineNamed('Arms A'),
+            week: 3,
+            period: 'B',
+            anchors: { 'db row 1a': anchor(['50x8']) },
+        })
+        expect(below.reps).toBe(12)
+    })
+
+    test('a prior set above the range is clamped for the next set', () => {
+        let state = startSession({
+            routine: routineNamed('Legs A'),
+            week: 3,
+            period: 'B',
+            anchors: blockOneAnchors(),
+        })
+        state = setReps(state, 15)
+        for (let i = 0; i < 2; i++) state = confirm(state)
+        expect(currentStep(state)).toMatchObject({ exercise: 'BB Squat', setNum: 2 })
+        expect(state.reps).toBe(12)
+    })
 })
 
 describe('per-exercise rep ranges', () => {
