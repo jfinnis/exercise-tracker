@@ -49,7 +49,9 @@ describe('rep ranges per Period (ADR-0014)', () => {
         }
     })
 
-    test('solo ab blocks prescribe 3 sets in every Period', () => {
+    test('solo ab blocks follow the Period sets and rest like every other group', () => {
+        const expectedSets = { A: 3, B: 4, C: 5 } as const
+        const expectedRest = { A: 90, B: 60, C: 60 } as const
         for (const period of ['A', 'B', 'C'] as const) {
             const solos = groupsFor(period).filter(group => group.exercises.length === 1)
             expect(solos.map(group => group.exercises)).toEqual([
@@ -57,8 +59,8 @@ describe('rep ranges per Period (ADR-0014)', () => {
                 ['Hanging Leg Raise'],
             ])
             for (const group of solos) {
-                expect(group.sets).toBe(3)
-                expect(group.restBetweenRounds).toBe(period === 'A' ? 90 : 60)
+                expect(group.sets).toBe(expectedSets[period])
+                expect(group.restBetweenRounds).toBe(expectedRest[period])
             }
         }
     })

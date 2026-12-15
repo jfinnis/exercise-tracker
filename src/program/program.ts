@@ -97,19 +97,18 @@ const PERIODS: Record<Period, PeriodPrescription> = {
 
 /**
  * One entry in a Routine's typed plan: either a superset (the exercises cycled
- * as rounds) or a standalone ab block that keeps its own set count in every
- * Period instead of following the volume ramp.
+ * as rounds) or a standalone ab block that runs as its own block in every
+ * Period.
  */
 type PlanEntry = string[] | SoloBlock
 
 interface SoloBlock {
     solo: string
-    sets: number
 }
 
-/** A standalone ab block: fixed sets across Periods, run as its own block. */
-function solo(exercise: string, sets = 3): SoloBlock {
-    return { solo: exercise, sets }
+/** A standalone ab block: its own block, following the Period's sets and rest. */
+function solo(exercise: string): SoloBlock {
+    return { solo: exercise }
 }
 
 /**
@@ -122,11 +121,11 @@ function prescription(entries: PlanEntry[]): Record<Period, SupersetGroup[]> {
     const supersets = entries.filter((entry): entry is string[] => Array.isArray(entry))
     const solos = entries.filter((entry): entry is SoloBlock => !Array.isArray(entry))
 
-    const group = (exercises: string[], period: Period, sets?: number): SupersetGroup => {
+    const group = (exercises: string[], period: Period): SupersetGroup => {
         const p = PERIODS[period]
         return {
             exercises,
-            sets: sets ?? p.sets,
+            sets: p.sets,
             repsMin: p.repsMin,
             reps: p.reps,
             restBetweenExercises: p.restBetweenExercises,
@@ -144,7 +143,7 @@ function prescription(entries: PlanEntry[]): Record<Period, SupersetGroup[]> {
                       .filter(exercises => exercises.length > 0)
                       .map(exercises => group(exercises, period))
                 : supersets.map(exercises => group(exercises, period))
-        const soloGroups = solos.map(entry => group([entry.solo], period, entry.sets))
+        const soloGroups = solos.map(entry => group([entry.solo], period))
         return [...supersetGroups, ...soloGroups]
     }
 
