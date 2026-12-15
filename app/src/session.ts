@@ -187,6 +187,11 @@ function anchoredWeight(anchor: SnapshotAnchor | undefined, exercise: string): n
     return parsed?.weight ?? null
 }
 
+/** Keep a prior rep count inside the step's range, else prefill its top. */
+function prefilledReps(reps: number, step: Step): number {
+    return reps >= step.repsMin ? Math.min(reps, step.repsMax) : step.repsMax
+}
+
 /**
  * Set the weight/reps for whatever step is at `index`, per the prefill chain:
  * the prior set of this exercise today (with the rep-range drop), else the
@@ -237,13 +242,10 @@ export function prefill(state: SessionState): SessionState {
         // dropped, so the target is the point of the next set). Reps never
         // prefill above the current Period's top of range: an anchor from
         // another Period (e.g. 15 reps in Period A) is clamped to repsMax.
-        next.reps = prior.reps >= step.repsMin ? Math.min(prior.reps, step.repsMax) : step.repsMax
+        next.reps = prefilledReps(prior.reps, step)
     } else {
         next.weight = anchorSet?.weight ?? null
-        next.reps =
-            anchorSet !== null && anchorSet.reps >= step.repsMin
-                ? Math.min(anchorSet.reps, step.repsMax)
-                : step.repsMax
+        next.reps = anchorSet === null ? step.repsMax : prefilledReps(anchorSet.reps, step)
     }
     return next
 }
