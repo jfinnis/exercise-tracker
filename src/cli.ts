@@ -1,7 +1,25 @@
 import type { Database } from 'bun:sqlite'
 import pkg from '../package.json'
+import {
+    formatProfile,
+    formatProfiles,
+    formatRecordedWaist,
+    formatWaistHistory,
+    parseProfileArgs,
+    parseWaistArgs,
+    recordProfile,
+    recordWaist,
+    resolveProfile,
+} from './body.ts'
 import { formatLocalTimestamp, localIsoDate } from './date.ts'
-import { DEFAULT_DB_PATH, initSchema, listWeighIns, openDatabase } from './db.ts'
+import {
+    DEFAULT_DB_PATH,
+    initSchema,
+    listProfiles,
+    listWaistMeasurements,
+    listWeighIns,
+    openDatabase,
+} from './db.ts'
 import { createImapClient, type ImapClient, imapConfigFromEnv } from './imap.ts'
 import { formatSession, ingestCommit, ingestDryRun } from './ingest.ts'
 import type { NextOverrides, NextResult } from './next.ts'
@@ -463,6 +481,69 @@ export function runWeight(db: Database, args: string[]): ExitCode {
     return 0
 }
 
+/**
+ * `profile` (ADR-0015): store or show the body profile(s) used to derive RFM.
+ * Height and sex live in their own table, so personal stats stay out of the
+ * repo and a future second profile can carry different values.
+ */
+export function runProfile(db: Database, args: string[]): ExitCode {
+    const parsed = parseProfileArgs(args)
+    if (parsed.error !== undefined) {
+        process.stderr.write(`profile: ${parsed.error}\n`)
+        return 1
+    }
+
+    if (parsed.heightIn !== undefined && parsed.sex !== undefined) {
+        const profile = recordProfile(db, parsed.name, parsed.heightIn, parsed.sex)
+        process.stdout.write(`Saved ${formatProfile(profile)}\n`)
+        return 0
+    }
+
+    if (parsed.name !== undefined) {
+        const resolved = resolveProfile(db, parsed.name)
+        if ('error' in resolved) {
+            process.stderr.write(`profile: ${resolved.error}\n`)
+            return 1
+        }
+        process.stdout.write(`${formatProfile(resolved.profile)}\n`)
+        return 0
+    }
+
+    process.stdout.write(`${formatProfiles(listProfiles(db))}\n`)
+    return 0
+}
+
+/**
+ * `waist` (ADR-0015): record one waist measurement or print history with the
+ * derived RFM body-fat estimate. Mirrors `weight`'s date and history flags.
+ */
+export function runWaist(db: Database, args: string[]): ExitCode {
+    const parsed = parseWaistArgs(args)
+    if (parsed.error !== undefined) {
+        process.stderr.write(`waist: ${parsed.error}\n`)
+        return 1
+    }
+
+    const resolved = resolveProfile(db, parsed.profile)
+    if ('error' in resolved) {
+        process.stderr.write(`waist: ${resolved.error}\n`)
+        return 1
+    }
+    const profile = resolved.profile
+
+    if (parsed.waistIn === undefined) {
+        const limit = parsed.all ? null : DEFAULT_HISTORY_LIMIT
+        process.stdout.write(
+            `${formatWaistHistory(listWaistMeasurements(db, profile.id), profile, limit)}\n`
+        )
+        return 0
+    }
+
+    const result = recordWaist(db, profile, parsed.date ?? localIsoDate(), parsed.waistIn)
+    process.stdout.write(`${formatRecordedWaist(result)}\n`)
+    return 0
+}
+
 export async function run(argv: string[]): Promise<ExitCode> {
     const [command] = argv
 
@@ -519,6 +600,26 @@ export async function run(argv: string[]): Promise<ExitCode> {
                     )
                 }
                 return runNext(db, rest)
+            } finally {
+                db.close()
+            }
+        }
+
+        case 'profile': {
+            const db = openDatabase(DEFAULT_DB_PATH)
+            initSchema(db)
+            try {
+                return runProfile(db, argv.slice(1))
+            } finally {
+                db.close()
+            }
+        }
+
+        case 'waist': {
+            const db = openDatabase(DEFAULT_DB_PATH)
+            initSchema(db)
+            try {
+                return runWaist(db, argv.slice(1))
             } finally {
                 db.close()
             }

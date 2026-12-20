@@ -30,6 +30,7 @@ session while at the gym, tracking exercises, prefilling suggested weights
 and reps, setting rest timers, and finally sending the formatted message via
 Gmail to be processed by the CLI.
 - **`bun weight`** — body-weight log, to correlate data to workout sessions.
+- **`bun profile` / `bun waist`** — height + sex profile and waist-circumference log, with an RFM body-fat estimate derived from them.
 
 Vocabulary (see [Matt Pocock skills](https://github.com/mattpocock/skills/tree/main)) lives in [GLOSSARY.md](./GLOSSARY.md), and the reasoning
 behind the design is in [docs/adr/](./docs/adr/).

@@ -28,6 +28,18 @@ _Avoid_: Run, cardio, activity.
 One dated body-weight measurement in pounds, recorded directly at the laptop with `weight <lbs>` — no email capture, because it happens at home. Stored in its own table, never a Session or an Exercise; several on one date are separate weigh-ins, never merged. The date defaults to the local calendar date and can be typed explicitly with `--date YYYY-MM-DD`.
 _Avoid_: Weight entry, measurement, bodyweight (reserved for unloaded sets).
 
+**Body profile**:
+A named row in `profiles` storing the static personal stats RFM needs: height in inches and sex (`male` or `female`), set with `profile --height "6'3" --sex male [--name NAME]`. The default profile is named `default`; the schema allows several named profiles so another person can carry separate stats. Lives in the database so personal stats are never hardcoded in the repo.
+_Avoid_: User account, settings, prefs.
+
+**Waist measurement**:
+One dated waist-circumference reading in inches, recorded directly at the laptop with `waist <inches>` and linked to a Body profile. Stored in its own table like a Weigh-in; several on one date are separate rows, never merged. `--date YYYY-MM-DD` backfills explicitly, `--all` shows all history, and `--profile NAME` selects a profile when more than one exists.
+_Avoid_: Waist entry, belly measurement, body log.
+
+**RFM**:
+Relative Fat Mass — a body-fat percentage estimated from height, waist, and sex (male: `64 − 20 × height/waist`; female: `76 − 20 × height/waist`), derived at read time from the current Body profile and each Waist measurement; never stored. A trend estimate, not a direct measurement.
+_Avoid_: Body fat measurement, body-composition reading, BF%.
+
 **Note**:
 Free-text annotation on a Session, captured via an optional `note:` line and stored with the session. Used to record context that the sets alone don't show — e.g. a session cut short for time, or an exercise substituted out. Does not affect the Session's identity or how its sets are analysed.
 _Avoid_: Comment, remark, memo.

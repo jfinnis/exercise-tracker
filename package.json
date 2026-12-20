@@ -11,6 +11,8 @@
         "start": "bun run src/cli.ts",
         "ingest": "bun run src/cli.ts ingest",
         "next": "bun run src/cli.ts next",
+        "profile": "bun run src/cli.ts profile",
+        "waist": "bun run src/cli.ts waist",
         "weight": "bun run src/cli.ts weight",
         "lookup": "bun run src/lookup",
         "test": "bun test",

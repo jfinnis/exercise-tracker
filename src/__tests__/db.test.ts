@@ -30,7 +30,7 @@ function freshDb() {
 }
 
 describe('initSchema — tables', () => {
-    test('creates the five tables from the spec', () => {
+    test('creates the tables from the spec', () => {
         const db = freshDb()
         const names = tableNames(db)
         expect(names.has('sessions')).toBe(true)
@@ -38,6 +38,8 @@ describe('initSchema — tables', () => {
         expect(names.has('sets')).toBe(true)
         expect(names.has('jogs')).toBe(true)
         expect(names.has('weigh_ins')).toBe(true)
+        expect(names.has('profiles')).toBe(true)
+        expect(names.has('waist_measurements')).toBe(true)
         db.close()
     })
 })
@@ -119,6 +121,28 @@ describe('initSchema — weigh_ins columns', () => {
         expect([...cols.keys()].sort()).toEqual(['date', 'id', 'weight_lb'])
         expect(cols.get('date')?.notnull).toBe(1)
         expect(cols.get('weight_lb')?.notnull).toBe(1)
+        db.close()
+    })
+})
+
+describe('initSchema — profile and waist columns', () => {
+    test('profiles holds a unique name, height_in, and sex', () => {
+        const db = freshDb()
+        const cols = columns(db, 'profiles')
+        expect([...cols.keys()].sort()).toEqual(['height_in', 'id', 'name', 'sex'])
+        expect(cols.get('name')?.notnull).toBe(1)
+        expect(cols.get('height_in')?.notnull).toBe(1)
+        expect(cols.get('sex')?.notnull).toBe(1)
+        db.close()
+    })
+
+    test('waist_measurements holds profile_id, date, and waist_in', () => {
+        const db = freshDb()
+        const cols = columns(db, 'waist_measurements')
+        expect([...cols.keys()].sort()).toEqual(['date', 'id', 'profile_id', 'waist_in'])
+        expect(cols.get('profile_id')?.notnull).toBe(1)
+        expect(cols.get('date')?.notnull).toBe(1)
+        expect(cols.get('waist_in')?.notnull).toBe(1)
         db.close()
     })
 })

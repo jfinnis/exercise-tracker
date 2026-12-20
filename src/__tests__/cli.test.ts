@@ -11,6 +11,11 @@ describe('cli', () => {
         expect(usage()).toContain('weight')
     })
 
+    test('usage mentions the profile and waist commands', () => {
+        expect(usage()).toContain('profile --height')
+        expect(usage()).toContain('waist 38')
+    })
+
     test('no command exits 0 (prints usage)', async () => {
         expect(await run([])).toBe(0)
     })

@@ -32,6 +32,12 @@ Commands:
   weight 245 --date 2026-10-20       Backfill a weigh-in for a past date.
   weight            Show recent weigh-ins and the change since the previous one.
   weight --all      Show every weigh-in.
+  profile --height "6'3" --sex male  Store/update a body profile for RFM.
+  profile           Show the stored body profile(s).
+  waist 38          Record today's waist circumference (inches) and RFM body fat.
+  waist 38 --date 2026-10-20         Backfill a waist measurement.
+  waist             Show recent waist measurements with RFM body fat.
+  waist --all       Show every waist measurement.
 
 Run 'workout <command> --help' for more on a command (coming soon).
 `

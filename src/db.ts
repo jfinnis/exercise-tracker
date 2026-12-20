@@ -94,6 +94,28 @@ export function initSchema(db: Database): void {
             weight_lb REAL NOT NULL
         )
     `)
+
+    // Body profile and waist measurements (ADR-0015): height + sex are static
+    // per profile and feed the derived RFM body-fat estimate; waist readings
+    // are dated rows like weigh-ins. A named profiles table leaves room for
+    // more than one person without changing the measurement shape.
+    db.run(`
+        CREATE TABLE IF NOT EXISTS profiles (
+            id        INTEGER PRIMARY KEY,
+            name      TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            height_in REAL NOT NULL,
+            sex       TEXT NOT NULL CHECK (sex IN ('male', 'female'))
+        )
+    `)
+
+    db.run(`
+        CREATE TABLE IF NOT EXISTS waist_measurements (
+            id         INTEGER PRIMARY KEY,
+            profile_id INTEGER NOT NULL REFERENCES profiles(id),
+            date       TEXT NOT NULL,
+            waist_in   REAL NOT NULL
+        )
+    `)
 }
 
 /** One dated body-weight measurement, in pounds (ADR-0011). */
@@ -116,6 +138,69 @@ export function listWeighIns(db: Database): WeighIn[] {
     return db
         .query('SELECT id, date, weight_lb AS weightLb FROM weigh_ins ORDER BY date ASC, id ASC')
         .all() as WeighIn[]
+}
+
+export type Sex = 'male' | 'female'
+
+/** Static personal stats used to derive body composition. */
+export interface Profile {
+    id: number
+    name: string
+    heightIn: number
+    sex: Sex
+}
+
+/** One dated waist-circumference measurement, in inches. */
+export interface WaistMeasurement {
+    id: number
+    profileId: number
+    date: string
+    waistIn: number
+}
+
+/** Insert or update a named profile, returning the stored row. */
+export function saveProfile(db: Database, name: string, heightIn: number, sex: Sex): Profile {
+    db.query(
+        `INSERT INTO profiles (name, height_in, sex) VALUES (?1, ?2, ?3)
+         ON CONFLICT(name) DO UPDATE SET height_in = excluded.height_in, sex = excluded.sex`
+    ).run(name, heightIn, sex)
+    return db
+        .query(
+            'SELECT id, name, height_in AS heightIn, sex FROM profiles WHERE name = ?1 COLLATE NOCASE'
+        )
+        .get(name) as Profile
+}
+
+/** Every profile, by creation order. */
+export function listProfiles(db: Database): Profile[] {
+    return db
+        .query('SELECT id, name, height_in AS heightIn, sex FROM profiles ORDER BY id ASC')
+        .all() as Profile[]
+}
+
+/** Persist one waist measurement and return its id. */
+export function saveWaistMeasurement(
+    db: Database,
+    profileId: number,
+    date: string,
+    waistIn: number
+): number {
+    const result = db
+        .query('INSERT INTO waist_measurements (profile_id, date, waist_in) VALUES (?1, ?2, ?3)')
+        .run(profileId, date, waistIn)
+    return Number(result.lastInsertRowid)
+}
+
+/** One profile's waist measurements, chronological; same-date rows keep insertion order. */
+export function listWaistMeasurements(db: Database, profileId: number): WaistMeasurement[] {
+    return db
+        .query(
+            `SELECT id, profile_id AS profileId, date, waist_in AS waistIn
+             FROM waist_measurements
+             WHERE profile_id = ?1
+             ORDER BY date ASC, id ASC`
+        )
+        .all(profileId) as WaistMeasurement[]
 }
 
 /**
