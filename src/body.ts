@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite'
-import { isIsoDate, localIsoDate, shiftIsoDate } from './date.ts'
+import { daysBetweenIso, isIsoDate, localIsoDate, shiftIsoDate } from './date.ts'
 import {
     listProfiles,
     type Profile,
@@ -27,6 +27,13 @@ export const MAX_WAIST_IN = 100
 
 /** Profile used when `--name` is omitted. */
 export const DEFAULT_PROFILE_NAME = 'default'
+
+/**
+ * Recording a weigh-in reminds the user to take a waist measurement once the
+ * last one is at least this many days old (or none exists). The waist number is
+ * what actually moves RFM; weekly-ish is often enough to see a trend.
+ */
+export const WAIST_REMINDER_DAYS = 6
 
 const PROFILE_USAGE = `Usage: profile --height <75 | "6'3"> --sex male|female [--name NAME] | profile [--name NAME]`
 const WAIST_USAGE =
@@ -450,4 +457,43 @@ export function formatProfiles(profiles: Profile[]): string {
         ].join('\n')
     }
     return profiles.map(formatProfile).join('\n')
+}
+
+/** The most recent waist measurement across every profile, newest first. */
+export function latestWaistMeasurement(db: Database): WaistMeasurement | null {
+    return db
+        .query(
+            `SELECT id, profile_id AS profileId, date, waist_in AS waistIn
+             FROM waist_measurements
+             ORDER BY date DESC, id DESC LIMIT 1`
+        )
+        .get() as WaistMeasurement | null
+}
+
+export interface WaistDue {
+    last: WaistMeasurement | null
+    /** Whole days since the last measurement; null when there is none. */
+    daysSince: number | null
+}
+
+/**
+ * Whether a waist measurement is due as of `today`: none on record yet, or the
+ * last one is `WAIST_REMINDER_DAYS` or more days old. Null when not due.
+ */
+export function waistReminder(db: Database, today: string): WaistDue | null {
+    const last = latestWaistMeasurement(db)
+    if (last === null) return { last: null, daysSince: null }
+    const daysSince = daysBetweenIso(last.date, today)
+    return daysSince >= WAIST_REMINDER_DAYS ? { last, daysSince } : null
+}
+
+/** One line to put at the bottom of a recorded weigh-in when a measuring is due. */
+export function formatWaistReminder(due: WaistDue): string {
+    if (due.last === null) {
+        return 'Waist measurement due: none on record yet. Record one with: bun run waist <inches>'
+    }
+    const days = due.daysSince ?? 0
+    return `Waist measurement due: last one ${due.last.date} (${days} ${
+        days === 1 ? 'day' : 'days'
+    } ago). Record one with: bun run waist <inches>`
 }

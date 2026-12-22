@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test'
-import { formatLocalTimestamp, isIsoDate, localIsoDate, shiftIsoDate } from '../date.ts'
+import {
+    daysBetweenIso,
+    formatLocalTimestamp,
+    isIsoDate,
+    localIsoDate,
+    shiftIsoDate,
+} from '../date.ts'
 
 describe('isIsoDate', () => {
     test('accepts real calendar dates', () => {
@@ -50,5 +56,18 @@ describe('formatLocalTimestamp', () => {
 
     test('leaves junk alone', () => {
         expect(formatLocalTimestamp('not a date')).toBe('not a date')
+    })
+})
+
+describe('daysBetweenIso', () => {
+    test('counts whole calendar days forward and backward', () => {
+        expect(daysBetweenIso('2026-12-15', '2026-12-15')).toBe(0)
+        expect(daysBetweenIso('2026-12-15', '2026-12-21')).toBe(6)
+        expect(daysBetweenIso('2026-12-21', '2026-12-15')).toBe(-6)
+    })
+
+    test('crosses month and year boundaries', () => {
+        expect(daysBetweenIso('2026-12-28', '2027-01-03')).toBe(6)
+        expect(daysBetweenIso('2028-02-28', '2028-03-01')).toBe(2)
     })
 })

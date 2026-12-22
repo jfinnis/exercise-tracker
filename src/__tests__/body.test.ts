@@ -6,6 +6,7 @@ import {
     formatRecordedWaist,
     formatRfm,
     formatWaistHistory,
+    formatWaistReminder,
     parseHeight,
     parseProfileArgs,
     parseWaistArgs,
@@ -13,6 +14,8 @@ import {
     recordWaist,
     resolveProfile,
     rfmPercent,
+    WAIST_REMINDER_DAYS,
+    waistReminder,
 } from '../body.ts'
 import {
     initSchema,
@@ -338,5 +341,71 @@ describe('formatWaistHistory', () => {
         )
         expect(lines[14]).toBe('13 waist measurements · no overall change since 2026-10-01')
         expect(formatWaistHistory(entries, MALE, null)).not.toContain('Showing the last')
+    })
+})
+
+describe('waistReminder', () => {
+    const profile = { id: 1, name: 'default', heightIn: 75, sex: 'male' } as const
+
+    function withWaist(date: string) {
+        const db = freshDb()
+        const stored = saveProfile(db, profile.name, profile.heightIn, profile.sex)
+        saveWaistMeasurement(db, stored.id, date, 44)
+        return db
+    }
+
+    test('is due when no waist measurement has ever been recorded', () => {
+        const db = freshDb()
+        const due = waistReminder(db, '2026-12-22')
+        expect(due).toEqual({ last: null, daysSince: null })
+        if (due === null) throw new Error('expected a reminder')
+        expect(formatWaistReminder(due)).toContain('none on record yet')
+        expect(formatWaistReminder(due)).toContain('bun run waist')
+    })
+
+    test('is not due while the last measurement is younger than the window', () => {
+        const db = withWaist('2026-12-17')
+        expect(waistReminder(db, '2026-12-22')).toBeNull()
+    })
+
+    test('is due exactly when the window is reached', () => {
+        expect(WAIST_REMINDER_DAYS).toBe(6)
+        const db = withWaist('2026-12-16')
+        expect(waistReminder(db, '2026-12-22')).toMatchObject({ daysSince: 6 })
+        const db5 = withWaist('2026-12-17')
+        expect(waistReminder(db5, '2026-12-22')).toBeNull()
+    })
+
+    test('formats the date and age of the last measurement', () => {
+        const db = withWaist('2026-12-15')
+        const due = waistReminder(db, '2026-12-22')
+        if (due === null) throw new Error('expected a reminder')
+        expect(formatWaistReminder(due)).toBe(
+            'Waist measurement due: last one 2026-12-15 (7 days ago). Record one with: bun run waist <inches>'
+        )
+    })
+
+    test('singularises a one-day-old measurement (formatter edge)', () => {
+        expect(
+            formatWaistReminder({
+                last: { id: 1, profileId: 1, date: '2026-12-21', waistIn: 44 },
+                daysSince: 1,
+            })
+        ).toContain('(1 day ago)')
+    })
+
+    test('a measurement older than the window stays due until a new one lands', () => {
+        const db = withWaist('2026-12-01')
+        expect(waistReminder(db, '2026-12-22')?.daysSince).toBe(21)
+    })
+
+    test('uses the most recent measurement regardless of profile', () => {
+        const db = freshDb()
+        const first = saveProfile(db, 'default', 75, 'male')
+        const second = saveProfile(db, 'other', 70, 'female')
+        saveWaistMeasurement(db, second.id, '2026-12-20', 34)
+        saveWaistMeasurement(db, first.id, '2026-12-10', 44)
+        expect(waistReminder(db, '2026-12-22')).toBeNull()
+        expect(waistReminder(db, '2026-12-26')).toMatchObject({ daysSince: 6 })
     })
 })

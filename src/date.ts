@@ -38,3 +38,14 @@ export function formatLocalTimestamp(iso: string): string {
     const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
     return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
+
+/**
+ * Whole calendar days from `from` to `to` (both strict `YYYY-MM-DD`), positive
+ * when `to` is later. Date-only values have no timezone, so the arithmetic is
+ * done in UTC, matching `shiftIsoDate`.
+ */
+export function daysBetweenIso(from: string, to: string): number {
+    const fromMs = Date.parse(`${from}T00:00:00Z`)
+    const toMs = Date.parse(`${to}T00:00:00Z`)
+    return Math.round((toMs - fromMs) / 86_400_000)
+}

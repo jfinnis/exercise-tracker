@@ -5,11 +5,13 @@ import {
     formatProfiles,
     formatRecordedWaist,
     formatWaistHistory,
+    formatWaistReminder,
     parseProfileArgs,
     parseWaistArgs,
     recordProfile,
     recordWaist,
     resolveProfile,
+    waistReminder,
 } from './body.ts'
 import { formatLocalTimestamp, localIsoDate } from './date.ts'
 import {
@@ -463,8 +465,8 @@ async function runIngest(argv: string[]): Promise<ExitCode> {
  * number is given. Unlike workouts, this writes straight from the laptop — the
  * measurement happens here, so there is no email to ingest.
  */
-export function runWeight(db: Database, args: string[]): ExitCode {
-    const parsed = parseWeightArgs(args)
+export function runWeight(db: Database, args: string[], today: string = localIsoDate()): ExitCode {
+    const parsed = parseWeightArgs(args, today)
     if (parsed.error !== undefined) {
         process.stderr.write(`weight: ${parsed.error}\n`)
         return 1
@@ -476,8 +478,12 @@ export function runWeight(db: Database, args: string[]): ExitCode {
         return 0
     }
 
-    const result = recordWeight(db, parsed.date ?? localIsoDate(), parsed.weightLb)
+    const result = recordWeight(db, parsed.date ?? today, parsed.weightLb)
     process.stdout.write(`${formatRecorded(result)}\n`)
+    const due = waistReminder(db, today)
+    if (due !== null) {
+        process.stdout.write(`\n${formatWaistReminder(due)}\n`)
+    }
     return 0
 }
 
