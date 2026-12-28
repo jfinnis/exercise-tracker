@@ -159,6 +159,30 @@ describe('buildSnapshot', () => {
         expect(snapshot.catalog.some(entry => entry.name === 'Mystery Machine')).toBe(true)
     })
 
+    test('includes the most recent jog when present, and null when none exist', () => {
+        const db = seededDb()
+        expect(buildSnapshot(db, plan, '2026-11-19T09:00:00.000Z').lastJog).toBeNull()
+
+        const olderJog = seedSession(db, '2026-11-11')
+        db.query('INSERT INTO jogs (session_id, distance_mi, duration_s) VALUES (?1, ?2, ?3)').run(
+            olderJog,
+            2.5,
+            1320
+        )
+        const newerJog = seedSession(db, '2026-11-17')
+        db.query('INSERT INTO jogs (session_id, distance_mi, duration_s) VALUES (?1, ?2, ?3)').run(
+            newerJog,
+            3.1,
+            1664
+        )
+
+        expect(buildSnapshot(db, plan, '2026-11-19T09:00:00.000Z').lastJog).toEqual({
+            date: '2026-11-17',
+            distanceMi: 3.1,
+            durationS: 1664,
+        })
+    })
+
     test('serializes to stable, trailing-newline JSON', () => {
         const snapshot = buildSnapshot(seededDb(), plan, '2026-11-19T09:00:00.000Z')
         const text = serializeSnapshot(snapshot)

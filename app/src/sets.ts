@@ -12,6 +12,11 @@ export interface ParsedSet {
     reps: number
 }
 
+export interface ParsedJog {
+    distanceMi: number
+    durationS: number
+}
+
 /**
  * Parse one token as the capture email writes it. A hold's token is bare
  * seconds (`60`); bodyweight is `bw` or `bwxN`; weighted is `WxR` or `W` (a
@@ -68,4 +73,76 @@ export function formatDuration(seconds: number): string {
     const pad = (value: number) => String(value).padStart(2, '0')
     if (hours > 0) return `${hours}:${pad(minutes)}:${pad(secs)}`
     return `${pad(minutes)}:${pad(secs)}`
+}
+
+/**
+ * Jog duration as `M:SS` / `MM:SS`, never `H:MM:SS`: the `Jog:` capture grammar
+ * (ADR-0005) accepts arbitrary total minutes (`65:30`) rather than a three-part
+ * clock.
+ */
+export function formatJogDuration(seconds: number): string {
+    const whole = Math.max(0, Math.floor(seconds))
+    const minutes = Math.floor(whole / 60)
+    const secs = whole % 60
+    return `${minutes}:${String(secs).padStart(2, '0')}`
+}
+
+/** One Jog as the capture grammar writes it: `3.1m in 27:44` (or `25:00` if no distance). */
+export function formatJogToken(jog: { distanceMi: number | null; durationS: number }): string {
+    const time = formatJogDuration(jog.durationS)
+    return jog.distanceMi === null ? time : `${jog.distanceMi}m in ${time}`
+}
+
+/** Parse a `3.1m in 27:44` jog token (used when editing a completed Jog). */
+export function parseJogToken(token: string): ParsedJog | null {
+    const match = token.trim().match(/^([\d.]+)\s*m\s+in\s+(\d+):(\d{2})$/i)
+    if (match === null) return null
+    const [, distRaw = '', minsRaw = '', secsRaw = ''] = match
+    return parseJogInputs(distRaw, minsRaw, secsRaw)
+}
+
+/**
+ * Validate the treadmill Distance + Time (`min` : `sec`) fields. Both distance
+ * and time are required; leaving seconds blank defaults to `:00` so a flat
+ * `25:00` run only needs `25` in minutes.
+ */
+export function parseJogInputs(
+    distanceRaw: string,
+    minutesRaw: string,
+    secondsRaw: string
+): ParsedJog | null {
+    const distTrimmed = distanceRaw.trim()
+    if (!/^(?:\d+\.?\d*|\.\d+)$/.test(distTrimmed)) return null
+    const distanceMi = Number(distTrimmed)
+    if (!Number.isFinite(distanceMi) || distanceMi <= 0) return null
+
+    const minsTrimmed = minutesRaw.trim()
+    const secsTrimmed = secondsRaw.trim()
+    if (minsTrimmed === '' && secsTrimmed === '') return null
+    if (minsTrimmed !== '' && !/^\d+$/.test(minsTrimmed)) return null
+    if (secsTrimmed !== '' && !/^\d+$/.test(secsTrimmed)) return null
+
+    const mins = minsTrimmed === '' ? 0 : Number(minsTrimmed)
+    const secs = secsTrimmed === '' ? 0 : Number(secsTrimmed)
+    if (!Number.isFinite(mins) || !Number.isFinite(secs) || secs >= 60) return null
+
+    const durationS = mins * 60 + secs
+    if (durationS <= 0) return null
+    return { distanceMi, durationS }
+}
+
+/** Live speed and per-mile pace (`6.7 mph · 8:57 /mi`) for sanity-checking treadmill entry. */
+export function formatJogPace(distanceMi: number | null, durationS: number): string | null {
+    if (distanceMi === null || distanceMi <= 0 || durationS <= 0) return null
+    const mph = (distanceMi / (durationS / 3600)).toFixed(1)
+    const secPerMile = Math.round(durationS / distanceMi)
+    return `${mph} mph · ${formatJogDuration(secPerMile)} /mi`
+}
+
+/** "Last jog" summary line (`3.1m in 27:44 (6.7 mph)`). */
+export function formatLastJog(jog: { distanceMi: number | null; durationS: number }): string {
+    const base = formatJogToken(jog)
+    if (jog.distanceMi === null || jog.distanceMi <= 0 || jog.durationS <= 0) return base
+    const mph = (jog.distanceMi / (jog.durationS / 3600)).toFixed(1)
+    return `${base} (${mph} mph)`
 }

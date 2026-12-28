@@ -40,6 +40,13 @@ export interface SnapshotExercise {
     equipment: Equipment
 }
 
+/** The most recent recorded Jog, used for "last jog" context on a Jogging session. */
+export interface SnapshotJog {
+    date: string
+    distanceMi: number | null
+    durationS: number
+}
+
 export interface Snapshot {
     /** ISO timestamp of the publish; the app warns when this is old. */
     generatedAt: string
@@ -49,6 +56,8 @@ export interface Snapshot {
     /** Keyed by lowercased exact exercise name (ADR-0006 identity). */
     anchors: Record<string, SnapshotAnchor>
     catalog: SnapshotExercise[]
+    /** Optional so older cached snapshots without `lastJog` still load cleanly. */
+    lastJog?: SnapshotJog | null
 }
 
 interface SetRow {
@@ -144,6 +153,17 @@ export function buildSnapshot(db: Database, plan: SnapshotPlan, generatedAt: str
         }
     }
 
+    const latestJog = db
+        .query(`
+            SELECT s.date AS date, j.distance_mi AS distanceMi, j.duration_s AS durationS
+            FROM jogs j
+            JOIN sessions s ON s.id = j.session_id
+            WHERE j.duration_s IS NOT NULL
+            ORDER BY s.date DESC, s.id DESC, j.id DESC
+            LIMIT 1
+        `)
+        .get() as SnapshotJog | null
+
     return {
         generatedAt,
         derived: {
@@ -156,6 +176,7 @@ export function buildSnapshot(db: Database, plan: SnapshotPlan, generatedAt: str
         program: PROGRAM,
         anchors,
         catalog,
+        lastJog: latestJog,
     }
 }
 

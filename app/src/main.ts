@@ -21,20 +21,26 @@ import {
 import {
     adjustRest,
     clearRest,
+    completedJogs,
     confirm,
     currentStep,
     editCompleted,
+    editCompletedJog,
     finish,
     insertAdhocExercise,
+    isJogRecord,
+    isJogStep,
     moveBlock,
     normalizeBlockOrder,
     remainingBlocks,
     reorderRemainingBlocks,
     resume,
     type SessionState,
+    setJogInputs,
     setReps,
     setWeight,
     skipExercise,
+    startJogSession,
     startSession,
     stepRepsBy,
     stepWeightBy,
@@ -43,9 +49,16 @@ import {
     togglePause,
     undoLastSet,
 } from './session.ts'
-import { type Overlay, setScreenHtml } from './set-screen.ts'
-import { formatDuration, formatSetToken, parseSetToken } from './sets.ts'
-import { setScreenModel, setsSummary } from './view.ts'
+import { adhocListHtml, type Overlay, setScreenHtml } from './set-screen.ts'
+import {
+    formatDuration,
+    formatJogPace,
+    formatJogToken,
+    formatSetToken,
+    parseJogToken,
+    parseSetToken,
+} from './sets.ts'
+import { adhocCandidates, setScreenModel, setsSummary } from './view.ts'
 import './styles.css'
 
 /**
@@ -65,6 +78,7 @@ type Editing =
     | { field: 'weight'; value: string }
     | { field: 'reps'; value: string }
     | { field: 'set'; index: number; value: string }
+    | { field: 'jog'; index: number; value: string }
 
 const store: KeyValueStore = browserStore()
 
@@ -76,6 +90,8 @@ let address = ''
 let awaitingSend = false
 let overlay: Overlay = null
 let editing: Editing | null = null
+let adhocSets = 3
+let adhocQuery = ''
 let editingAddress = false
 let previewOpen = false
 /** Today's block order (0-based group indices), chosen on the preview screen. */
@@ -213,11 +229,12 @@ function advanceSessionClock(): void {
     }
 }
 
-/** `DB Lying Leg Curl (set 2/3)` for a notification body, or null at the end. */
+/** `DB Lying Leg Curl (set 2/3)` or `Jog` for a notification body, or null at the end. */
 function nextLabel(): string | null {
     if (session === null) return null
     const step = currentStep(session)
-    return step === undefined ? null : `${step.exercise} (set ${step.setNum}/${step.totalSets})`
+    if (step === undefined) return null
+    return isJogStep(step) ? 'Jog' : `${step.exercise} (set ${step.setNum}/${step.totalSets})`
 }
 
 function updateClocks(): void {
@@ -327,28 +344,59 @@ function render(): void {
         return
     }
 
+    const active = document.activeElement
+    const activeJogInput =
+        active instanceof HTMLInputElement &&
+        (active.id === 'jog-distance' || active.id === 'jog-minutes' || active.id === 'jog-seconds')
+            ? {
+                  id: active.id,
+                  start: active.selectionStart,
+                  end: active.selectionEnd,
+              }
+            : null
+
     const catalog = snapshot.catalog.map(entry => entry.name)
     app.innerHTML = setScreenHtml(model, {
         overlay,
         catalog,
         reorder: remainingBlocks(session),
+        ...(overlay !== 'adhoc'
+            ? {}
+            : {
+                  adhoc: {
+                      query: adhocQuery,
+                      sets: adhocSets,
+                      candidates: adhocCandidates(catalog, session.anchors, adhocQuery),
+                  },
+              }),
         ...(editing === null
             ? {}
             : {
                   keypad: {
                       title:
-                          editing.field === 'set'
-                              ? 'Edit set (weightxreps)'
-                              : editing.field === 'weight'
-                                ? 'Weight'
-                                : 'Reps',
+                          editing.field === 'jog'
+                              ? 'Edit jog (3.1m in 27:44)'
+                              : editing.field === 'set'
+                                ? 'Edit set (weightxreps)'
+                                : editing.field === 'weight'
+                                  ? 'Weight'
+                                  : 'Reps',
                       value: editing.value,
-                      numeric: editing.field !== 'set',
+                      numeric: editing.field === 'weight' || editing.field === 'reps',
                   },
               }),
     })
     attachHoldToFinish()
     focusKeypad()
+    if (activeJogInput !== null && overlay === null) {
+        const restored = document.querySelector<HTMLInputElement>(`#${activeJogInput.id}`)
+        if (restored !== null) {
+            restored.focus()
+            if (activeJogInput.start !== null && activeJogInput.end !== null) {
+                restored.setSelectionRange(activeJogInput.start, activeJogInput.end)
+            }
+        }
+    }
 }
 
 function focusKeypad(): void {
@@ -425,12 +473,22 @@ function addressCard(): string {
 
 function storedBanner(record: StoredSession): string {
     const summary = setsSummary(record.state)
+    const isJogSession = record.state.routine === null
+    const jogs = completedJogs(record.state)
+    const firstJog = jogs[0]
+    const details = isJogSession
+        ? [
+              esc(formatWhen(record.savedAt)),
+              firstJog === undefined ? 'Jogging session' : `Jog ${esc(formatJogToken(firstJog))}`,
+              ...(summary.planned > 0 ? [`${summary.recorded}/${summary.planned} sets`] : []),
+          ].join(' · ')
+        : `${esc(formatWhen(record.savedAt))} · ${summary.recorded}/${summary.planned} sets · ${formatDuration(record.state.elapsedS)}`
+
     return `
         <section class="card banner">
             <span class="card-label">${record.awaitingSend ? 'Waiting for Gmail' : 'Unsent session'}</span>
             <span class="meta-line">
-                ${esc(formatWhen(record.savedAt))} · ${summary.recorded}/${summary.planned} sets ·
-                ${formatDuration(record.state.elapsedS)}
+                ${details}
             </span>
             <div class="row">
                 <button class="pill" type="button" data-action="resume">Resume</button>
@@ -566,7 +624,21 @@ function renderStart(): void {
             ${
                 blocked
                     ? ''
-                    : `<button class="primary" type="button" data-action="start" ${routine === undefined ? 'disabled' : ''}>Start session</button>`
+                    : `
+                    <button class="primary" type="button" data-action="start" ${routine === undefined ? 'disabled' : ''}>Start session</button>
+                    <button class="secondary" type="button" data-action="start-jog">
+                        <svg class="secondary-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                            stroke-linejoin="round" aria-hidden="true">
+                            <circle cx="15" cy="4" r="1.5" />
+                            <path d="M10.5 8.5 13 7l3 2 2.5 3.5" />
+                            <path d="m7.5 11.5 3-3" />
+                            <path d="m13 7-2 5.5 3.5 3 1 5" />
+                            <path d="m11 12.5-3.5 3-3 1.5" />
+                        </svg>
+                        <span>Jogging session</span>
+                    </button>
+                `
             }
 
             <div class="shell-bottom">
@@ -581,26 +653,63 @@ function renderStart(): void {
 function renderFinished(): void {
     if (session === null) return
     const summary = setsSummary(session)
-    const canResume = summary.recorded < summary.planned
+    const isJogSession = session.routine === null
+    const canResume = session.index < session.queue.length
     const email = buildCaptureEmail(session)
+
+    const jogs = completedJogs(session)
+    const firstJog = jogs[0]
+    const heading = isJogSession
+        ? firstJog !== undefined
+            ? esc(formatJogToken(firstJog))
+            : summary.recorded > 0
+              ? `${summary.recorded} ${summary.recorded === 1 ? 'set' : 'sets'}`
+              : 'Jogging session'
+        : formatDuration(session.elapsedS)
+
+    const statsHtml = isJogSession
+        ? firstJog !== undefined
+            ? `
+                <div class="stat">
+                    <div class="lbl">Pace</div>
+                    <div class="val stat-val-sm">${esc(formatJogPace(firstJog.distanceMi, firstJog.durationS) ?? '—')}</div>
+                </div>
+                <div class="stat">
+                    <div class="lbl">Sets</div>
+                    <div class="val">${summary.recorded} / ${summary.planned}</div>
+                </div>
+            `
+            : `
+                <div class="stat">
+                    <div class="lbl">Sets</div>
+                    <div class="val">${summary.recorded} / ${summary.planned}</div>
+                </div>
+                <div class="stat">
+                    <div class="lbl">Jog</div>
+                    <div class="val">Skipped</div>
+                </div>
+            `
+        : `
+            <div class="stat">
+                <div class="lbl">Sets</div>
+                <div class="val">${summary.recorded} / ${summary.planned}</div>
+            </div>
+            <div class="stat">
+                <div class="lbl">Week</div>
+                <div class="val">${session.week ?? ''} · ${session.period ?? ''}</div>
+            </div>
+        `
 
     app.innerHTML = `
         <div class="finished">
             ${flashHtml()}
             <header class="shell-header">
                 <span class="shell-title">Session complete</span>
-                <span class="shell-time">${esc(session.routine)}</span>
+                <span class="shell-time">${isJogSession ? 'Jogging session' : esc(session.routine ?? '')}</span>
             </header>
-            <h1>${formatDuration(session.elapsedS)}</h1>
+            <h1>${heading}</h1>
             <div class="stat-row">
-                <div class="stat">
-                    <div class="lbl">Sets</div>
-                    <div class="val">${summary.recorded} / ${summary.planned}</div>
-                </div>
-                <div class="stat">
-                    <div class="lbl">Week</div>
-                    <div class="val">${session.week} · ${session.period}</div>
-                </div>
+                ${statsHtml}
             </div>
 
             ${
@@ -630,7 +739,7 @@ function renderFinished(): void {
             }
             <div class="row">
                 <button class="pill" type="button" data-action="copy">Copy email text</button>
-                ${canResume ? '<button class="pill" type="button" data-action="back">Back to sets</button>' : ''}
+                ${canResume ? `<button class="pill" type="button" data-action="back">${isJogSession ? 'Back to session' : 'Back to sets'}</button>` : ''}
             </div>
             <button class="ghost" type="button" data-action="mark-sent">Mark sent &amp; clear</button>
             <button class="ghost danger-text" type="button" data-action="discard">Discard session</button>
@@ -660,6 +769,21 @@ function startSessionFromSnapshot(): void {
     render()
 }
 
+function startJogSessionFromSnapshot(): void {
+    if (snapshot === null || session !== null) return
+    session = startJogSession({
+        anchors: snapshot.anchors,
+        lastJog: snapshot.lastJog ?? null,
+    })
+    awaitingSend = false
+    overlay = null
+    editing = null
+    resetClock(clockAnchor, performance.now())
+    void primeNotifications()
+    void acquireWakeLock()
+    render()
+}
+
 function applyKeypad(raw: string): void {
     if (session === null || editing === null) return
     if (editing.field === 'weight') {
@@ -668,9 +792,14 @@ function applyKeypad(raw: string): void {
     } else if (editing.field === 'reps') {
         const value = Number(raw)
         if (Number.isFinite(value)) session = setReps(session, value)
+    } else if (editing.field === 'jog') {
+        const parsed = parseJogToken(raw)
+        if (parsed !== null) {
+            session = editCompletedJog(session, editing.index, parsed)
+        }
     } else {
         const record = session.completed[editing.index]
-        if (record !== undefined) {
+        if (record !== undefined && !isJogRecord(record)) {
             const kind = record.isHold ? 'hold' : record.isBodyweight ? 'bodyweight' : 'weighted'
             const parsed = parseSetToken(raw, kind)
             if (parsed !== null) {
@@ -713,6 +842,10 @@ function handleAction(event: MouseEvent): void {
     // Start-screen actions (no live session).
     if (action === 'start') {
         startSessionFromSnapshot()
+        return
+    }
+    if (action === 'start-jog') {
+        startJogSessionFromSnapshot()
         return
     }
     if (action === 'preview') {
@@ -861,7 +994,9 @@ function handleAction(event: MouseEvent): void {
             const index = Number(target.dataset.index)
             const record = session.completed[index]
             if (record === undefined) return
-            editing = { field: 'set', index, value: formatSetToken(record) }
+            editing = isJogRecord(record)
+                ? { field: 'jog', index, value: formatJogToken(record) }
+                : { field: 'set', index, value: formatSetToken(record) }
             overlay = 'keypad'
             break
         }
@@ -890,8 +1025,17 @@ function handleAction(event: MouseEvent): void {
             overlay = 'reorder'
             break
         case 'open-adhoc':
+            adhocQuery = ''
+            adhocSets = 3
             overlay = 'adhoc'
             break
+        case 'adhoc-sets': {
+            const sets = Number(target.dataset.sets)
+            if (Number.isInteger(sets) && sets >= 1 && sets <= 10) {
+                adhocSets = sets
+            }
+            break
+        }
         case 'substitute': {
             const name = target.dataset.name
             if (name !== undefined) session = substituteExercise(session, name)
@@ -900,14 +1044,16 @@ function handleAction(event: MouseEvent): void {
         }
         case 'adhoc': {
             const name = target.dataset.name
-            if (name !== undefined) session = insertAdhocExercise(session, name, 3)
+            if (name !== undefined) session = insertAdhocExercise(session, name, adhocSets)
+            adhocQuery = ''
             overlay = null
             break
         }
         case 'adhoc-submit': {
             const input = document.querySelector<HTMLInputElement>('#adhoc-name')
-            const name = input?.value.trim() ?? ''
-            if (name !== '') session = insertAdhocExercise(session, name, 3)
+            const name = (input?.value ?? adhocQuery).trim()
+            if (name !== '') session = insertAdhocExercise(session, name, adhocSets)
+            adhocQuery = ''
             overlay = null
             break
         }
@@ -939,6 +1085,27 @@ function handleAction(event: MouseEvent): void {
 
 app.addEventListener('click', handleAction)
 
+function refreshJogLiveControls(): void {
+    if (session === null) return
+    const model = setScreenModel(session)
+    if (model === null || model.jog === null) return
+
+    const pace = document.querySelector<HTMLElement>('#jog-pace')
+    if (pace !== null) {
+        pace.textContent =
+            model.jog.pace === null
+                ? 'Enter distance and time from treadmill'
+                : `Pace · ${model.jog.pace}`
+        pace.classList.toggle('empty', model.jog.pace === null)
+    }
+
+    const confirmButton = document.querySelector<HTMLButtonElement>('#confirm-btn')
+    if (confirmButton !== null) {
+        confirmButton.textContent = model.confirmLabel
+        confirmButton.disabled = model.confirmDisabled
+    }
+}
+
 app.addEventListener('input', event => {
     const target = event.target as HTMLElement | null
     if (target === null || session === null) return
@@ -947,19 +1114,98 @@ app.addEventListener('input', event => {
         const preview = document.querySelector<HTMLElement>('#email-preview')
         if (preview !== null) preview.textContent = buildCaptureEmail(session)
         persist()
+        return
+    }
+    if (target instanceof HTMLInputElement) {
+        if (target.id === 'jog-distance') {
+            session = setJogInputs(session, { distance: target.value })
+            refreshJogLiveControls()
+            persist()
+            return
+        }
+        if (target.id === 'jog-minutes') {
+            session = setJogInputs(session, { minutes: target.value })
+            refreshJogLiveControls()
+            persist()
+            return
+        }
+        if (target.id === 'jog-seconds') {
+            session = setJogInputs(session, { seconds: target.value })
+            refreshJogLiveControls()
+            persist()
+            return
+        }
+        if (target.id === 'adhoc-name' && snapshot !== null) {
+            adhocQuery = target.value
+            const submit = document.querySelector<HTMLButtonElement>('#adhoc-submit')
+            if (submit !== null) submit.disabled = adhocQuery.trim() === ''
+            const list = document.querySelector<HTMLElement>('#adhoc-list')
+            if (list !== null) {
+                const catalog = snapshot.catalog.map(entry => entry.name)
+                list.innerHTML = adhocListHtml(
+                    adhocCandidates(catalog, session.anchors, adhocQuery)
+                )
+            }
+        }
     }
 })
 
 document.addEventListener('keydown', event => {
-    if (editing === null) return
-    const input = document.querySelector<HTMLInputElement>('#keypad-input')
-    if (event.key === 'Enter') {
-        event.preventDefault()
-        applyKeypad(input?.value ?? '')
-    } else if (event.key === 'Escape') {
-        editing = null
-        overlay = null
-        render()
+    if (editing !== null) {
+        const input = document.querySelector<HTMLInputElement>('#keypad-input')
+        if (event.key === 'Enter') {
+            event.preventDefault()
+            applyKeypad(input?.value ?? '')
+        } else if (event.key === 'Escape') {
+            editing = null
+            overlay = null
+            render()
+        }
+        return
+    }
+
+    const target = event.target as HTMLElement | null
+    if (overlay === 'adhoc') {
+        if (event.key === 'Escape') {
+            adhocQuery = ''
+            overlay = null
+            render()
+            return
+        }
+        if (
+            event.key === 'Enter' &&
+            target instanceof HTMLInputElement &&
+            target.id === 'adhoc-name'
+        ) {
+            event.preventDefault()
+            const name = target.value.trim()
+            if (name !== '' && session !== null) {
+                session = insertAdhocExercise(session, name, adhocSets)
+                adhocQuery = ''
+                overlay = null
+                render()
+            }
+            return
+        }
+    }
+
+    if (event.key === 'Enter' && target instanceof HTMLInputElement && session !== null) {
+        if (target.id === 'jog-distance') {
+            event.preventDefault()
+            document.querySelector<HTMLInputElement>('#jog-minutes')?.focus()
+        } else if (target.id === 'jog-minutes') {
+            event.preventDefault()
+            document.querySelector<HTMLInputElement>('#jog-seconds')?.focus()
+        } else if (target.id === 'jog-seconds') {
+            event.preventDefault()
+            const model = setScreenModel(session)
+            if (model !== null && !model.confirmDisabled) {
+                ensureAudio()
+                session = confirm(session)
+                if (session.finished) void releaseWakeLock()
+                render()
+            }
+        }
     }
 })
 
@@ -1022,7 +1268,13 @@ async function boot(): Promise<void> {
     // summary with a started session.
     if (import.meta.env.DEV) {
         const params = new URLSearchParams(location.search)
-        if ((params.has('start') || params.has('finish')) && stored === null) {
+        if (params.has('jog') && stored === null) {
+            startJogSessionFromSnapshot()
+            if (params.has('finish') && session !== null) {
+                session = finish(session)
+                render()
+            }
+        } else if ((params.has('start') || params.has('finish')) && stored === null) {
             startSessionFromSnapshot()
             if (params.has('finish') && session !== null) {
                 session = finish(session)

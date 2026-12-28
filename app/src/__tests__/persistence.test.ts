@@ -11,7 +11,7 @@ import {
     saveAddress,
     saveSession,
 } from '../persistence.ts'
-import { startSession } from '../session.ts'
+import { insertAdhocExercise, setJogInputs, startJogSession, startSession } from '../session.ts'
 
 const routine: Routine = {
     name: 'Test Routine',
@@ -64,6 +64,18 @@ describe('session persistence', () => {
         expect(loaded?.savedAt).toBe('2026-11-23T01:00:00.000Z')
         expect(loaded?.awaitingSend).toBe(false)
         expect(loaded?.state).toEqual(session)
+    })
+
+    test('round-trips a jogging session with draft treadmill inputs and ad-hoc sets', () => {
+        const store = memoryStore()
+        let jogSession = startJogSession({
+            anchors: {},
+            lastJog: { date: '2026-12-21', distanceMi: 3.1, durationS: 1664 },
+        })
+        jogSession = insertAdhocExercise(jogSession, 'Hanging Leg Raise', 3)
+        jogSession = setJogInputs(jogSession, { distance: '3.1', minutes: '27', seconds: '44' })
+        expect(saveSession(store, jogSession, false, '2026-12-28T16:00:00.000Z')).toBe(true)
+        expect(loadSession(store)?.state).toEqual(jogSession)
     })
 
     test('a saved awaitingSend flag survives', () => {

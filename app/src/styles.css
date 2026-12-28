@@ -289,6 +289,39 @@ textarea:focus-visible {
     transform: scale(0.995);
 }
 
+.secondary {
+    width: 100%;
+    min-height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 700;
+    transition:
+        background-color 120ms ease,
+        border-color 120ms ease;
+}
+
+.secondary:hover {
+    background: var(--panel-2);
+    border-color: rgb(58 68 84);
+}
+
+.secondary:active {
+    background: rgb(40 49 62);
+    transform: scale(0.995);
+}
+
+.secondary-icon {
+    color: var(--accent);
+    flex: none;
+}
+
 .pill {
     background: var(--panel-2);
     border: 1px solid var(--border);
@@ -303,6 +336,12 @@ textarea:focus-visible {
     background: var(--amber-soft);
     border-color: var(--amber);
     color: var(--amber);
+}
+
+.pill.selected {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
 }
 
 /* Pause wears the timing colour at rest; while paused it keeps the same text
@@ -356,6 +395,15 @@ textarea:focus-visible {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.topbar-mode {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
 }
 
 .hold {
@@ -438,6 +486,7 @@ textarea:focus-visible {
     gap: 8px;
     padding: 8px 12px max(10px, env(safe-area-inset-bottom));
     min-height: 0;
+    overflow-y: auto;
 }
 
 .strip {
@@ -611,6 +660,65 @@ textarea:focus-visible {
     color: var(--muted);
 }
 
+.jog-field,
+.jog-time {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.jog-input {
+    width: 96px;
+    height: 46px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 23px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.jog-input::placeholder {
+    color: var(--dim);
+    font-weight: 600;
+}
+
+.jog-time-part {
+    width: 62px;
+    text-align: center;
+}
+
+.jog-colon {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--muted);
+}
+
+.jog-unit {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.jog-pace {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    padding: 0 4px;
+}
+
+.jog-pace.empty {
+    color: var(--dim);
+    font-weight: 400;
+}
+
 .confirm {
     width: 100%;
     min-height: 56px;
@@ -748,6 +856,40 @@ textarea:focus-visible {
     min-height: 48px;
 }
 
+.adhoc-input {
+    min-height: 48px;
+    font-family: var(--sans);
+    font-size: 18px;
+    font-weight: 600;
+    text-align: left;
+    padding: 8px 12px;
+}
+
+.adhoc-sets-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.adhoc-sets-pills {
+    display: flex;
+    gap: 6px;
+}
+
+.adhoc-sets-pills .pill {
+    min-width: 44px;
+    min-height: 38px;
+    font-family: var(--mono);
+    font-size: 14px;
+}
+
+.adhoc-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
 /* ---------- finished ---------- */
 
 .finished {
@@ -789,6 +931,10 @@ textarea:focus-visible {
     font-size: 20px;
     font-weight: 700;
     margin-top: 2px;
+}
+
+.stat .val.stat-val-sm {
+    font-size: 15px;
 }
 
 .email-preview {

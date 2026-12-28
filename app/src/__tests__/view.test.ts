@@ -1,8 +1,18 @@
 import { describe, expect, test } from 'bun:test'
 import type { Routine } from '../../../src/program/program.ts'
 import type { SnapshotAnchor } from '../../../src/snapshot.ts'
-import { confirm, type SessionState, setReps, startSession, tick } from '../session.ts'
-import { setScreenModel, setsSummary } from '../view.ts'
+import {
+    confirm,
+    insertAdhocExercise,
+    type SessionState,
+    setJogInputs,
+    setReps,
+    startJogSession,
+    startSession,
+    tick,
+} from '../session.ts'
+import { setScreenHtml } from '../set-screen.ts'
+import { adhocCandidates, setScreenModel, setsSummary } from '../view.ts'
 
 function synthetic(exercises: string[], sets = 2): Routine {
     return {
@@ -143,5 +153,114 @@ describe('setScreenModel', () => {
             anchors: {},
         })
         expect(setScreenModel(state)).toBeNull()
+    })
+
+    test('models a Jog step with treadmill inputs, pace, and ad-hoc up-next transitions', () => {
+        let state = startJogSession({
+            anchors: { 'hanging leg raise': anchor(['bwx6', 'bwx5']) },
+            lastJog: { date: '2026-12-21', distanceMi: 3.1, durationS: 1664 },
+        })
+        const initial = setScreenModel(state)
+        expect(initial).toMatchObject({
+            isJogSession: true,
+            exercise: 'Jog',
+            confirmLabel: 'Confirm Jog',
+            confirmDisabled: true,
+            upNext: null,
+            jog: {
+                distanceInput: '',
+                minutesInput: '',
+                secondsInput: '',
+                lastJog: '3.1m in 27:44 (6.7 mph)',
+                pace: null,
+            },
+        })
+
+        state = insertAdhocExercise(state, 'Hanging Leg Raise', 1)
+        const adhoc = setScreenModel(state)
+        expect(adhoc).toMatchObject({
+            isJogSession: true,
+            exercise: 'Hanging Leg Raise',
+            upNext: 'Jog',
+            jog: null,
+        })
+
+        state = confirm(state)
+        state = setJogInputs(state, { distance: '3.1', minutes: '27', seconds: '44' })
+        const ready = setScreenModel(state)
+        expect(ready).toMatchObject({
+            exercise: 'Jog',
+            lastCompleted: 'Hanging Leg Raise (bwx10)',
+            confirmLabel: 'Confirm Jog · 3.1m in 27:44',
+            confirmDisabled: false,
+            jog: {
+                pace: '6.7 mph · 8:57 /mi',
+            },
+        })
+        expect(setsSummary(state)).toEqual({ recorded: 1, planned: 1 })
+    })
+})
+
+describe('adhocCandidates', () => {
+    test('surfaces recent ad-hoc/core exercises ahead of routine lifts and filters by query', () => {
+        const catalog = ['BB Squat', 'Hanging Leg Raise', 'Cable Woodchopper', 'DB Row 1A']
+        const anchors: Record<string, SnapshotAnchor> = {
+            'bb squat': { date: '2026-12-22', routine: 'Legs B', sets: ['200x10'] },
+            'hanging leg raise': { date: '2026-12-21', routine: null, sets: ['bwx6', 'bwx5'] },
+            'cable woodchopper': { date: '2026-12-20', routine: null, sets: ['60x10'] },
+        }
+
+        const all = adhocCandidates(catalog, anchors)
+        expect(all[0]).toEqual({ name: 'Hanging Leg Raise', lastSession: 'bwx6, bwx5' })
+        expect(all[1]).toEqual({ name: 'Cable Woodchopper', lastSession: '60x10' })
+
+        const filtered = adhocCandidates(catalog, anchors, 'hang leg')
+        expect(filtered.map(item => item.name)).toEqual(['Hanging Leg Raise'])
+    })
+})
+
+describe('setScreenHtml — jog and ad-hoc templates', () => {
+    test('renders treadmill fields without a session clock on a Jog session', () => {
+        const state = setJogInputs(
+            startJogSession({
+                anchors: {},
+                lastJog: { date: '2026-12-21', distanceMi: 3.1, durationS: 1664 },
+            }),
+            { distance: '3.1', minutes: '27', seconds: '44' }
+        )
+        const model = setScreenModel(state)
+        if (model === null) throw new Error('expected a model')
+
+        const html = setScreenHtml(model, { overlay: 'actions', catalog: [] })
+        expect(html).toContain('Jogging Session')
+        expect(html).not.toContain('id="clock"')
+        expect(html).toContain('id="jog-distance"')
+        expect(html).toContain('id="jog-minutes"')
+        expect(html).toContain('id="jog-seconds"')
+        expect(html).toContain('Last jog: 3.1m in 27:44 (6.7 mph)')
+        expect(html).toContain('Pace · 6.7 mph · 8:57 /mi')
+        expect(html).toContain('Confirm Jog · 3.1m in 27:44')
+        // Jog actions offer ad-hoc insert and skip, not substitute or block reorder.
+        expect(html).toContain('data-action="open-adhoc"')
+        expect(html).not.toContain('data-action="open-substitute"')
+    })
+
+    test('renders set-count pills and last-session badges in the ad-hoc picker', () => {
+        const state = startJogSession({ anchors: {} })
+        const model = setScreenModel(state)
+        if (model === null) throw new Error('expected a model')
+
+        const html = setScreenHtml(model, {
+            overlay: 'adhoc',
+            catalog: ['Hanging Leg Raise'],
+            adhoc: {
+                query: '',
+                sets: 4,
+                candidates: [{ name: 'Hanging Leg Raise', lastSession: 'bwx6, bwx5' }],
+            },
+        })
+        expect(html).toContain('Insert 4 sets')
+        expect(html).toContain('Hanging Leg Raise')
+        expect(html).toContain('bwx6, bwx5')
     })
 })

@@ -3,20 +3,25 @@ import { PROGRAM, type Routine } from '../../../src/program/program.ts'
 import type { SnapshotAnchor } from '../../../src/snapshot.ts'
 import {
     buildQueue,
+    completedJogs,
     confirm,
     currentStep,
     editCompleted,
+    editCompletedJog,
     finish,
     insertAdhocExercise,
+    isJogStep,
     moveBlock,
     normalizeBlockOrder,
     prescriptionFor,
     remainingBlocks,
     reorderRemainingBlocks,
     resume,
+    setJogInputs,
     setReps,
     setWeight,
     skipExercise,
+    startJogSession,
     startSession,
     stepRepsBy,
     stepWeightBy,
@@ -344,7 +349,7 @@ describe('per-exercise rep ranges', () => {
         })
         state = setReps(state, 50)
         state = confirm(state)
-        expect(currentStep(state)?.setNum).toBe(2)
+        expect(currentStep(state)).toMatchObject({ setNum: 2 })
         expect(state.reps).toBe(50)
         expect(state.weight).toBe(235)
     })
@@ -563,11 +568,11 @@ describe('exceptions', () => {
             anchors: { 'bb squat': anchor(['150x10']), rdl: anchor(['50x10']) },
         })
         state = insertAdhocExercise(state, 'Plank', 2)
-        expect(state.queue.slice(0, 3).map(step => `${step.exercise}:${step.setNum}`)).toEqual([
-            'Plank:1',
-            'Plank:2',
-            'BB Squat:1',
-        ])
+        expect(
+            state.queue
+                .slice(0, 3)
+                .map(step => (isJogStep(step) ? step.exercise : `${step.exercise}:${step.setNum}`))
+        ).toEqual(['Plank:1', 'Plank:2', 'BB Squat:1'])
         expect(state.queue[0]?.restAfter).toBe(60)
         expect(currentStep(state)?.exercise).toBe('Plank')
     })
@@ -613,7 +618,7 @@ describe('editing history', () => {
         state = undoLastSet(state)
         expect(state.completed).toHaveLength(1)
         expect(state.index).toBe(1)
-        expect(currentStep(state)?.setNum).toBe(2)
+        expect(currentStep(state)).toMatchObject({ setNum: 2 })
         expect(state.weight).toBe(100)
     })
 
@@ -641,10 +646,101 @@ describe('finish and resume', () => {
         expect(state.finished).toBe(true)
         const resumed = resume(state)
         expect(resumed.finished).toBe(false)
-        expect(currentStep(resumed)?.setNum).toBe(2)
+        expect(currentStep(resumed)).toMatchObject({ setNum: 2 })
 
         const done = finish(confirm(resumed))
         expect(done.finished).toBe(true)
         expect(resume(done).finished).toBe(true)
+    })
+})
+
+describe('jog sessions', () => {
+    test('starts with a single Jog step and no Routine or Week metadata', () => {
+        const state = startJogSession({
+            anchors: {},
+            lastJog: { date: '2026-12-21', distanceMi: 3.1, durationS: 1664 },
+        })
+        expect(state.routine).toBeNull()
+        expect(state.week).toBeNull()
+        expect(state.period).toBeNull()
+        expect(state.prescription).toBeNull()
+        expect(state.queue).toEqual([{ kind: 'jog', block: 1, exercise: 'Jog', restAfter: 0 }])
+        expect(remainingBlocks(state)).toEqual([])
+    })
+
+    test('refuses confirm until both distance and time are valid, then finishes', () => {
+        let state = startJogSession({ anchors: {} })
+        expect(confirm(state).completed).toHaveLength(0)
+
+        state = setJogInputs(state, { distance: '3.1' })
+        expect(confirm(state).completed).toHaveLength(0)
+
+        state = setJogInputs(state, { minutes: '27', seconds: '44' })
+        state = confirm(state)
+        expect(state.finished).toBe(true)
+        expect(completedJogs(state)).toEqual([
+            { kind: 'jog', exercise: 'Jog', distanceMi: 3.1, durationS: 1664 },
+        ])
+    })
+
+    test('inserts ad-hoc exercises before Jog using per-exercise rep ranges, then returns to Jog', () => {
+        let state = startJogSession({
+            anchors: { 'hanging leg raise': anchor(['bwx6', 'bwx6', 'bwx5']) },
+        })
+        state = insertAdhocExercise(state, 'Hanging Leg Raise', 2)
+        expect(currentStep(state)).toMatchObject({
+            exercise: 'Hanging Leg Raise',
+            setNum: 1,
+            totalSets: 2,
+            repsMin: 5,
+            repsMax: 10,
+        })
+        expect(state.reps).toBe(10)
+
+        state = setReps(state, 6)
+        state = confirm(state)
+        expect(currentStep(state)).toMatchObject({ exercise: 'Hanging Leg Raise', setNum: 2 })
+        expect(state.restRemainingS).toBe(60)
+
+        state = setReps(state, 5)
+        state = confirm(state)
+        const step = currentStep(state)
+        expect(step !== undefined && isJogStep(step)).toBe(true)
+        expect(state.finished).toBe(false)
+
+        state = setJogInputs(state, { distance: '2.5', minutes: '22', seconds: '30' })
+        state = confirm(state)
+        expect(state.finished).toBe(true)
+        expect(state.completed).toHaveLength(3)
+    })
+
+    test('skipping an ad-hoc exercise or Jog on a Jog session does not pollute exceptions', () => {
+        let state = startJogSession({ anchors: {} })
+        state = insertAdhocExercise(state, 'Hanging Leg Raise', 3)
+        state = confirm(state)
+        state = skipExercise(state)
+        expect(state.exceptions).toEqual([])
+        expect(currentStep(state)?.exercise).toBe('Jog')
+
+        state = skipExercise(state)
+        expect(state.exceptions).toEqual([])
+        expect(state.finished).toBe(true)
+    })
+
+    test('undoing or editing a completed Jog restores inputs and updates records', () => {
+        let state = startJogSession({ anchors: {} })
+        state = setJogInputs(state, { distance: '3.1', minutes: '27', seconds: '05' })
+        state = confirm(state)
+        expect(state.finished).toBe(true)
+
+        const edited = editCompletedJog(state, 0, { distanceMi: 3.2, durationS: 1680 })
+        expect(completedJogs(edited)[0]).toMatchObject({ distanceMi: 3.2, durationS: 1680 })
+
+        const undone = undoLastSet(state)
+        expect(undone.finished).toBe(false)
+        expect(undone.completed).toHaveLength(0)
+        expect(undone.jogDistanceInput).toBe('3.1')
+        expect(undone.jogMinutesInput).toBe('27')
+        expect(undone.jogSecondsInput).toBe('05')
     })
 })

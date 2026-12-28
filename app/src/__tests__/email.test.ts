@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { parseWorkoutEmail } from '../../../src/parser.ts'
 import { buildCaptureEmail, buildMailtoHref, buildSubject, noteText } from '../email.ts'
 import type { SessionState } from '../session.ts'
 
@@ -142,6 +143,78 @@ describe('buildCaptureEmail', () => {
         )
         expect(email).toContain('BB Squat: 225x1')
         expect(email).toContain('Pullup: bw')
+    })
+
+    test('jog sessions omit week, routine, and duration, and parse cleanly with zero warnings', () => {
+        const state = stateOf({
+            routine: null,
+            week: null,
+            period: null,
+            prescription: null,
+            elapsedS: 2100,
+            completed: [
+                {
+                    exercise: 'Hanging Leg Raise',
+                    setNum: 1,
+                    weight: null,
+                    isBodyweight: true,
+                    isHold: false,
+                    reps: 6,
+                },
+                {
+                    exercise: 'Hanging Leg Raise',
+                    setNum: 2,
+                    weight: null,
+                    isBodyweight: true,
+                    isHold: false,
+                    reps: 5,
+                },
+                {
+                    kind: 'jog',
+                    exercise: 'Jog',
+                    distanceMi: 3.1,
+                    durationS: 1664,
+                },
+            ],
+        })
+
+        const email = buildCaptureEmail(state)
+        expect(email).toBe(['Hanging Leg Raise: bwx6, bwx5', 'Jog: 3.1m in 27:44'].join('\n'))
+        expect(buildSubject(state)).toBe('Jog (3.1m in 27:44)')
+
+        const parsed = parseWorkoutEmail(email, new Date('2026-12-28T16:00:00Z'))
+        expect(parsed.warnings).toEqual([])
+        expect(parsed.routine).toBeNull()
+        expect(parsed.week).toBeNull()
+        expect(parsed.durationS).toBeNull()
+        expect(parsed.exercises).toHaveLength(1)
+        expect(parsed.jogs).toEqual([{ distanceMi: 3.1, durationS: 1664 }])
+    })
+
+    test('a jog session with a typed note emits only the note header before a blank line', () => {
+        const state = stateOf({
+            routine: null,
+            week: null,
+            period: null,
+            prescription: null,
+            note: 'incline intervals',
+            noteEdited: true,
+            completed: [
+                {
+                    kind: 'jog',
+                    exercise: 'Jog',
+                    distanceMi: 2.5,
+                    durationS: 1500,
+                },
+            ],
+        })
+        expect(buildCaptureEmail(state)).toBe('note: incline intervals\n\nJog: 2.5m in 25:00')
+    })
+
+    test('a jog session with no recorded jog falls back to a generic subject', () => {
+        expect(buildSubject(stateOf({ routine: null, week: null, period: null }))).toBe(
+            'Jog session'
+        )
     })
 })
 

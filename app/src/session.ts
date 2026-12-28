@@ -1,7 +1,7 @@
 import { decrementFor, loadKindFor, repRangeFor, stepWeight } from '../../src/program/exercises.ts'
 import type { Period, Routine } from '../../src/program/program.ts'
-import type { SnapshotAnchor } from '../../src/snapshot.ts'
-import { parseSetToken } from './sets.ts'
+import type { SnapshotAnchor, SnapshotJog } from '../../src/snapshot.ts'
+import { parseJogInputs, parseSetToken } from './sets.ts'
 
 /**
  * The Guided session state machine (ADR-0013, ADR-0014). Pure and DOM-free: the
@@ -19,7 +19,8 @@ import { parseSetToken } from './sets.ts'
 /** Rest offered after a one-off ad-hoc set; those exercises have no prescription. */
 export const ADHOC_REST_S = 60
 
-export interface Step {
+export interface SetStep {
+    kind?: 'set'
     /** 1-based superset block in this session (Program order, as reordered before starting). */
     block: number
     exercise: string
@@ -31,7 +32,21 @@ export interface Step {
     restAfter: number
 }
 
+export interface JogStep {
+    kind: 'jog'
+    block: number
+    exercise: 'Jog'
+    restAfter: number
+}
+
+export type Step = SetStep | JogStep
+
+export function isJogStep(step: Step): step is JogStep {
+    return step.kind === 'jog'
+}
+
 export interface SetRecord {
+    kind?: 'set'
     exercise: string
     setNum: number
     /** lbs, seconds for a hold, or null for bodyweight. */
@@ -41,15 +56,29 @@ export interface SetRecord {
     reps: number
 }
 
+export interface JogRecord {
+    kind: 'jog'
+    exercise: 'Jog'
+    distanceMi: number
+    durationS: number
+}
+
+export type CompletedRecord = SetRecord | JogRecord
+
+export function isJogRecord(record: CompletedRecord): record is JogRecord {
+    return record.kind === 'jog'
+}
+
 export interface SessionState {
-    routine: string
-    week: number
-    period: Period
-    /** e.g. `5x10` — the same volume string the draft subject carries. */
-    prescription: string
+    /** Null for an ad-hoc Jog session (omits week:/routine:/duration: in email). */
+    routine: string | null
+    week: number | null
+    period: Period | null
+    /** e.g. `5x10` — the same volume string the draft subject carries; null for a Jog session. */
+    prescription: string | null
     queue: Step[]
     index: number
-    completed: SetRecord[]
+    completed: CompletedRecord[]
     /** Human-readable deviations, joined into the note prefill. */
     exceptions: string[]
     /** What the user typed; ignored until `noteEdited` is set. */
@@ -62,6 +91,11 @@ export interface SessionState {
     /** Prefilled/edited weight for the current step; null means "not entered". */
     weight: number | null
     reps: number
+    /** Draft treadmill fields for a Jog step, kept raw while typing. */
+    jogDistanceInput?: string
+    jogMinutesInput?: string
+    jogSecondsInput?: string
+    lastJog?: SnapshotJog | null
     dropNotice: string | null
     finished: boolean
     anchors: Record<string, SnapshotAnchor>
@@ -78,6 +112,11 @@ export interface StartInput {
      * order.
      */
     blockOrder?: number[]
+}
+
+export interface StartJogInput {
+    anchors: Record<string, SnapshotAnchor>
+    lastJog?: SnapshotJog | null
 }
 
 /** `5x10` (or `3x15+4x12` if a Routine ever mixes volumes within a Period). */
@@ -141,9 +180,9 @@ export function buildQueue(
     routine: Routine,
     period: Period,
     blockOrder?: readonly number[]
-): Step[] {
+): SetStep[] {
     const groups = routine.periodGroups[period]
-    const steps: Step[] = []
+    const steps: SetStep[] = []
     normalizeBlockOrder(groups.length, blockOrder).forEach((groupIndex, position) => {
         const group = groups[groupIndex]
         if (group === undefined) return
@@ -170,11 +209,17 @@ export function currentStep(state: SessionState): Step | undefined {
     return state.queue[state.index]
 }
 
+export function completedJogs(state: SessionState): JogRecord[] {
+    return state.completed.filter(isJogRecord)
+}
+
 /** The most recent completed set of this exercise in this session, if any. */
 function priorSet(state: SessionState, exercise: string): SetRecord | null {
     for (let i = state.completed.length - 1; i >= 0; i--) {
         const record = state.completed[i]
-        if (record !== undefined && record.exercise === exercise) return record
+        if (record !== undefined && !isJogRecord(record) && record.exercise === exercise) {
+            return record
+        }
     }
     return null
 }
@@ -188,7 +233,7 @@ function anchoredWeight(anchor: SnapshotAnchor | undefined, exercise: string): n
 }
 
 /** Keep a prior rep count inside the step's range, else prefill its top. */
-function prefilledReps(reps: number, step: Step): number {
+function prefilledReps(reps: number, step: SetStep): number {
     return reps >= step.repsMin ? Math.min(reps, step.repsMax) : step.repsMax
 }
 
@@ -203,6 +248,9 @@ export function prefill(state: SessionState): SessionState {
     const step = state.queue[state.index]
     if (step === undefined) {
         return { ...state, finished: true, restRemainingS: null, dropNotice: null }
+    }
+    if (isJogStep(step)) {
+        return { ...state, weight: null, reps: 0, dropNotice: null }
     }
 
     const kind = loadKindFor(step.exercise)
@@ -276,10 +324,85 @@ export function startSession(input: StartInput): SessionState {
     return prefill(state)
 }
 
-/** Record the current set, start the prescribed rest, and advance. */
+/**
+ * Start an ad-hoc Jogging session: a single `Jog` step at the end of the queue,
+ * with no Routine or Week label so `next` ignores it (ADR-0008). Ad-hoc sets
+ * (e.g. Hanging Leg Raise) splice in front of `Jog` via `insertAdhocExercise`.
+ */
+export function startJogSession(input: StartJogInput): SessionState {
+    const state: SessionState = {
+        routine: null,
+        week: null,
+        period: null,
+        prescription: null,
+        queue: [{ kind: 'jog', block: 1, exercise: 'Jog', restAfter: 0 }],
+        index: 0,
+        completed: [],
+        exceptions: [],
+        note: '',
+        noteEdited: false,
+        elapsedS: 0,
+        paused: false,
+        restRemainingS: null,
+        weight: null,
+        reps: 0,
+        jogDistanceInput: '',
+        jogMinutesInput: '',
+        jogSecondsInput: '',
+        lastJog: input.lastJog ?? null,
+        dropNotice: null,
+        finished: false,
+        anchors: input.anchors,
+    }
+    return prefill(state)
+}
+
+/** Update the draft treadmill fields on the current Jog step. */
+export function setJogInputs(
+    state: SessionState,
+    change: { distance?: string; minutes?: string; seconds?: string }
+): SessionState {
+    return {
+        ...state,
+        jogDistanceInput: change.distance ?? state.jogDistanceInput ?? '',
+        jogMinutesInput: change.minutes ?? state.jogMinutesInput ?? '',
+        jogSecondsInput: change.seconds ?? state.jogSecondsInput ?? '',
+    }
+}
+
+/** Record the current set or jog, start the prescribed rest, and advance. */
 export function confirm(state: SessionState): SessionState {
     const step = state.queue[state.index]
     if (step === undefined || state.finished) return state
+
+    if (isJogStep(step)) {
+        const parsed = parseJogInputs(
+            state.jogDistanceInput ?? '',
+            state.jogMinutesInput ?? '',
+            state.jogSecondsInput ?? ''
+        )
+        if (parsed === null) return state
+        const record: JogRecord = {
+            kind: 'jog',
+            exercise: 'Jog',
+            distanceMi: parsed.distanceMi,
+            durationS: parsed.durationS,
+        }
+        const advanced: SessionState = {
+            ...state,
+            completed: [...state.completed, record],
+            index: state.index + 1,
+            restRemainingS: step.restAfter > 0 ? step.restAfter : null,
+            jogDistanceInput: '',
+            jogMinutesInput: '',
+            jogSecondsInput: '',
+            dropNotice: null,
+        }
+        if (advanced.index >= advanced.queue.length) {
+            return { ...advanced, finished: true, restRemainingS: null }
+        }
+        return prefill(advanced)
+    }
 
     const kind = loadKindFor(step.exercise)
     // A weighted set with no weight cannot be written in the capture grammar;
@@ -313,7 +436,7 @@ export function confirm(state: SessionState): SessionState {
 /** ± one equipment step; from "nothing entered" the first press starts at a real weight. */
 export function stepWeightBy(state: SessionState, direction: 1 | -1): SessionState {
     const step = state.queue[state.index]
-    if (step === undefined) return state
+    if (step === undefined || isJogStep(step)) return state
     if (state.weight === null) {
         return direction === 1 ? { ...state, weight: stepWeight(step.exercise, 0, 1) } : state
     }
@@ -373,16 +496,19 @@ function withException(state: SessionState, phrase: string): string[] {
  */
 export function substituteExercise(state: SessionState, replacement: string): SessionState {
     const step = state.queue[state.index]
-    if (step === undefined || replacement.trim() === '') return state
+    if (step === undefined || isJogStep(step) || replacement.trim() === '') return state
     const queue = state.queue.map((candidate, i) =>
-        i >= state.index && candidate.exercise === step.exercise
+        i >= state.index && !isJogStep(candidate) && candidate.exercise === step.exercise
             ? { ...candidate, exercise: replacement.trim() }
             : candidate
     )
     const next: SessionState = {
         ...state,
         queue,
-        exceptions: withException(state, `${step.exercise} → ${replacement.trim()}`),
+        exceptions:
+            state.routine === null
+                ? state.exceptions
+                : withException(state, `${step.exercise} → ${replacement.trim()}`),
     }
     return prefill(next)
 }
@@ -409,7 +535,7 @@ export function remainingBlocks(state: SessionState): RemainingBlock[] {
     const order: number[] = []
     for (let i = state.index; i < state.queue.length; i++) {
         const step = state.queue[i]
-        if (step === undefined) continue
+        if (step === undefined || isJogStep(step)) continue
         let block = blocks.get(step.block)
         if (block === undefined) {
             block = {
@@ -429,7 +555,7 @@ export function remainingBlocks(state: SessionState): RemainingBlock[] {
     const started = new Set<number>()
     for (let i = 0; i < state.index; i++) {
         const step = state.queue[i]
-        if (step !== undefined) started.add(step.block)
+        if (step !== undefined && !isJogStep(step)) started.add(step.block)
     }
     return order.map(id => {
         const block = blocks.get(id)
@@ -464,9 +590,14 @@ export function reorderRemainingBlocks(
     if (!isPermutation(remaining, order)) return state
 
     const byBlock = new Map<number, Step[]>()
+    const trailingJogs: JogStep[] = []
     for (let i = state.index; i < state.queue.length; i++) {
         const step = state.queue[i]
         if (step === undefined) continue
+        if (isJogStep(step)) {
+            trailingJogs.push(step)
+            continue
+        }
         const steps = byBlock.get(step.block)
         if (steps === undefined) {
             byBlock.set(step.block, [step])
@@ -480,6 +611,7 @@ export function reorderRemainingBlocks(
         const steps = byBlock.get(id)
         if (steps !== undefined) reordered.push(...steps)
     }
+    reordered.push(...trailingJogs)
     return prefill({
         ...state,
         queue: [...state.queue.slice(0, state.index), ...reordered],
@@ -487,20 +619,26 @@ export function reorderRemainingBlocks(
 }
 
 /**
- * Insert a one-off exercise right now (Plank, Crunches) — standalone, not
- * folded into the circuit; the circuit resumes where it left off afterwards.
+ * Insert a one-off exercise right now (Plank, Crunches, Hanging Leg Raise) —
+ * standalone, not folded into the circuit; whatever was at `index` (the rest of
+ * the circuit, or the trailing Jog) resumes afterwards.
  */
 export function insertAdhocExercise(state: SessionState, name: string, sets: number): SessionState {
     const trimmed = name.trim()
     if (trimmed === '' || sets < 1) return state
     const step = state.queue[state.index]
-    const inserted: Step[] = Array.from({ length: Math.floor(sets) }, (_, index) => ({
+    const setStep = step !== undefined && !isJogStep(step) ? step : undefined
+    const customRange = repRangeFor(trimmed)
+    const repsMin = customRange?.min ?? setStep?.repsMin ?? 8
+    const repsMax = customRange?.max ?? setStep?.repsMax ?? 12
+    const totalSets = Math.floor(sets)
+    const inserted: SetStep[] = Array.from({ length: totalSets }, (_, index) => ({
         block: step?.block ?? 1,
         exercise: trimmed,
         setNum: index + 1,
-        totalSets: Math.floor(sets),
-        repsMin: step?.repsMin ?? 8,
-        repsMax: step?.repsMax ?? 10,
+        totalSets,
+        repsMin,
+        repsMax,
         restAfter: ADHOC_REST_S,
     }))
     const next: SessionState = {
@@ -514,7 +652,7 @@ export function insertAdhocExercise(state: SessionState, name: string, sets: num
     return prefill(next)
 }
 
-/** Drop the remaining sets of this exercise for today. */
+/** Drop the remaining steps of this exercise (or Jog) for today. */
 export function skipExercise(state: SessionState): SessionState {
     const step = state.queue[state.index]
     if (step === undefined) return state
@@ -524,7 +662,10 @@ export function skipExercise(state: SessionState): SessionState {
     const next: SessionState = {
         ...state,
         queue,
-        exceptions: withException(state, `skipped ${step.exercise}`),
+        exceptions:
+            state.routine === null
+                ? state.exceptions
+                : withException(state, `skipped ${step.exercise}`),
     }
     return prefill(next)
 }
@@ -539,7 +680,7 @@ export function editCompleted(
     change: { weight?: number | null; reps?: number }
 ): SessionState {
     const existing = state.completed[completedIndex]
-    if (existing === undefined) return state
+    if (existing === undefined || isJogRecord(existing)) return state
     const edited: SetRecord = {
         ...existing,
         weight: existing.isHold ? existing.weight : (change.weight ?? existing.weight),
@@ -548,19 +689,49 @@ export function editCompleted(
     const completed = state.completed.map((record, i) => (i === completedIndex ? edited : record))
     const next = { ...state, completed }
     const step = state.queue[state.index]
-    return step !== undefined && step.exercise === edited.exercise ? prefill(next) : next
+    return step !== undefined && !isJogStep(step) && step.exercise === edited.exercise
+        ? prefill(next)
+        : next
+}
+
+/** Fix an already-recorded Jog in completed history. */
+export function editCompletedJog(
+    state: SessionState,
+    completedIndex: number,
+    change: { distanceMi: number; durationS: number }
+): SessionState {
+    const existing = state.completed[completedIndex]
+    if (existing === undefined || !isJogRecord(existing)) return state
+    const edited: JogRecord = {
+        ...existing,
+        distanceMi: change.distanceMi,
+        durationS: change.durationS,
+    }
+    const completed = state.completed.map((record, i) => (i === completedIndex ? edited : record))
+    return { ...state, completed }
 }
 
 /**
- * Step back one set. Queue-editing exceptions (skip/substitute) are not
- * rewound — the note already records them — but the set itself is un-recorded.
+ * Step back one confirmed set or jog. Queue-editing exceptions (skip/substitute)
+ * are not rewound — the note already records them — but the item itself is
+ * un-recorded, and an undone Jog restores its draft inputs.
  */
 export function undoLastSet(state: SessionState): SessionState {
     if (state.completed.length === 0) return state
+    const undone = state.completed[state.completed.length - 1]
     const completed = state.completed.slice(0, -1)
     const index = Math.max(0, state.index - 1)
+    const restoredJog =
+        undone !== undefined && isJogRecord(undone)
+            ? {
+                  jogDistanceInput: String(undone.distanceMi),
+                  jogMinutesInput: String(Math.floor(undone.durationS / 60)),
+                  jogSecondsInput: String(undone.durationS % 60).padStart(2, '0'),
+              }
+            : {}
     return prefill({
         ...state,
+        ...restoredJog,
         completed,
         index,
         finished: false,

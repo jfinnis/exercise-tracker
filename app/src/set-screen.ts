@@ -1,11 +1,12 @@
 import type { RemainingBlock } from './session.ts'
-import type { SetViewModel } from './view.ts'
+import type { AdhocCandidate, JogControlModel, SetViewModel } from './view.ts'
 
 /**
  * Variant A, "Focused Stack" (the prototype verdict): one dominant screen per
  * set — did-last strip, oversized exercise name, dimmed last-session line,
- * weight and reps steppers, full-width Confirm, up-next strip — with the
- * exceptions and the completed-set log behind an actions drawer.
+ * weight and reps steppers (or treadmill distance/time fields for Jog),
+ * full-width Confirm, up-next strip — with exceptions and the completed log
+ * behind an actions drawer.
  *
  * Templates only; every interaction is delegated through `data-action` and
  * handled by the controller in `main.ts`.
@@ -15,8 +16,14 @@ export type Overlay = 'actions' | 'substitute' | 'adhoc' | 'history' | 'keypad' 
 
 export interface RenderOptions {
     overlay: Overlay
-    /** Candidate exercises for substitute / ad-hoc. */
+    /** Candidate exercises for substitute. */
     catalog: string[]
+    /** State and candidates for the ad-hoc exercise picker. */
+    adhoc?: {
+        query: string
+        sets: number
+        candidates: readonly AdhocCandidate[]
+    }
     /** Remaining blocks for the mid-session reorder sheet. */
     reorder?: RemainingBlock[]
     /** Keypad prefill and heading. */
@@ -32,6 +39,17 @@ function esc(value: string): string {
 }
 
 function topbar(view: SetViewModel): string {
+    if (view.isJogSession) {
+        return `
+            <header class="topbar">
+                <span class="topbar-mode">Jogging Session</span>
+                <button class="hold" type="button" id="done">
+                    <span class="hold-fill" id="done-fill"></span>
+                    <span class="hold-label">Hold: Done</span>
+                </button>
+            </header>
+        `
+    }
     return `
         <header class="topbar">
             <div class="clock-cluster">
@@ -40,7 +58,7 @@ function topbar(view: SetViewModel): string {
                     ${view.paused ? '▶ Resume' : '⏸ Pause'}
                 </button>
             </div>
-            <span class="topbar-ctx">W${view.week} · ${esc(view.routine)}</span>
+            <span class="topbar-ctx">W${view.week ?? ''} · ${esc(view.routine ?? '')}</span>
             <button class="hold" type="button" id="done">
                 <span class="hold-fill" id="done-fill"></span>
                 <span class="hold-label">Hold: Done</span>
@@ -122,6 +140,57 @@ function drawerButtons(names: string[], action: string, limit = 80): string {
         .join('')
 }
 
+export function adhocListHtml(candidates: readonly AdhocCandidate[], limit = 40): string {
+    if (candidates.length === 0) {
+        return '<div class="drawer-sub">No matching catalog exercises — tap Insert to add as typed.</div>'
+    }
+    return candidates
+        .slice(0, limit)
+        .map(
+            item => `
+            <button class="drawer-btn" type="button" data-action="adhoc" data-name="${esc(item.name)}">
+                <span>${esc(item.name)}</span>
+                ${item.lastSession === null ? '' : `<small class="mono">${esc(item.lastSession)}</small>`}
+            </button>`
+        )
+        .join('')
+}
+
+function jogControls(jog: JogControlModel): string {
+    return `
+        <label class="control" for="jog-distance">
+            <div>
+                <div class="control-label">Distance</div>
+                <div class="control-sub">miles from treadmill</div>
+            </div>
+            <div class="jog-field">
+                <input id="jog-distance" class="jog-input" type="text" inputmode="decimal"
+                    enterkeyhint="next" autocomplete="off" placeholder="0.00"
+                    value="${esc(jog.distanceInput)}" />
+                <span class="jog-unit">mi</span>
+            </div>
+        </label>
+        <div class="control">
+            <label for="jog-minutes">
+                <div class="control-label">Time</div>
+                <div class="control-sub">mm : ss from treadmill</div>
+            </label>
+            <div class="jog-time">
+                <input id="jog-minutes" class="jog-input jog-time-part" type="text"
+                    inputmode="numeric" enterkeyhint="next" autocomplete="off" placeholder="00"
+                    aria-label="Minutes" value="${esc(jog.minutesInput)}" />
+                <span class="jog-colon">:</span>
+                <input id="jog-seconds" class="jog-input jog-time-part" type="text"
+                    inputmode="numeric" enterkeyhint="done" autocomplete="off" placeholder="00"
+                    aria-label="Seconds" value="${esc(jog.secondsInput)}" />
+            </div>
+        </div>
+        <div class="jog-pace ${jog.pace === null ? 'empty' : ''}" id="jog-pace">
+            ${jog.pace === null ? 'Enter distance and time from treadmill' : `Pace · ${esc(jog.pace)}`}
+        </div>
+    `
+}
+
 function overlay(view: SetViewModel, options: RenderOptions): string {
     if (options.overlay === null) return ''
 
@@ -143,6 +212,21 @@ function overlay(view: SetViewModel, options: RenderOptions): string {
     }
 
     if (options.overlay === 'actions') {
+        if (view.jog !== null) {
+            return `
+                <div class="backdrop" data-action="overlay-close">
+                    <div class="sheet" data-action="noop">
+                        <h3>Actions for Jog</h3>
+                        <button class="drawer-btn" type="button" data-action="open-adhoc">＋ Insert ad-hoc exercise</button>
+                        <button class="drawer-btn" type="button" data-action="history">
+                            ✎ Completed (${view.completedCount})
+                        </button>
+                        <button class="drawer-btn danger" type="button" data-action="skip">✕ Skip Jog today</button>
+                        <button class="pill wide" type="button" data-action="overlay-close">Cancel</button>
+                    </div>
+                </div>
+            `
+        }
         return `
             <div class="backdrop" data-action="overlay-close">
                 <div class="sheet" data-action="noop">
@@ -156,7 +240,7 @@ function overlay(view: SetViewModel, options: RenderOptions): string {
                     <button class="drawer-btn" type="button" data-action="open-adhoc">＋ Insert ad-hoc exercise</button>
                     <button class="drawer-btn danger" type="button" data-action="skip">✕ Skip ${esc(view.exercise)} today</button>
                     <button class="drawer-btn" type="button" data-action="history">
-                        ✎ Completed sets (${view.completedCount})
+                        ✎ Completed (${view.completedCount})
                     </button>
                     <button class="pill wide" type="button" data-action="overlay-close">Cancel</button>
                 </div>
@@ -217,18 +301,38 @@ function overlay(view: SetViewModel, options: RenderOptions): string {
     }
 
     if (options.overlay === 'adhoc') {
+        const adhoc = options.adhoc ?? { query: '', sets: 3, candidates: [] }
         return `
             <div class="backdrop top" data-action="overlay-close">
                 <div class="sheet" data-action="noop">
                     <h3>Insert a one-off exercise</h3>
-                    <input id="adhoc-name" class="keypad-input" inputmode="text"
-                        enterkeyhint="done" autocomplete="off" placeholder="Exercise name" />
+                    <input id="adhoc-name" class="keypad-input adhoc-input" inputmode="text"
+                        enterkeyhint="done" autocomplete="off"
+                        placeholder="Filter or type exercise name"
+                        value="${esc(adhoc.query)}" />
+                    <div class="adhoc-sets-row">
+                        <span class="drawer-sub">Sets:</span>
+                        <div class="adhoc-sets-pills">
+                            ${[2, 3, 4, 5]
+                                .map(
+                                    count => `
+                                <button class="pill ${adhoc.sets === count ? 'selected' : ''}" type="button"
+                                    data-action="adhoc-sets" data-sets="${count}">${count}</button>`
+                                )
+                                .join('')}
+                        </div>
+                    </div>
                     <div class="adhoc-row">
                         <button class="pill" type="button" data-action="overlay-close">Cancel</button>
-                        <button class="primary" type="button" data-action="adhoc-submit">Insert 3 sets</button>
+                        <button class="primary" id="adhoc-submit" type="button" data-action="adhoc-submit"
+                            ${adhoc.query.trim() === '' ? 'disabled' : ''}>
+                            Insert ${adhoc.sets} sets
+                        </button>
                     </div>
-                    <div class="drawer-sub">Or pick a recent one:</div>
-                    ${drawerButtons(['Plank', 'Crunches', 'Leg Raise', 'Situp'], 'adhoc')}
+                    <div class="drawer-sub" id="adhoc-pick-label">Or pick an exercise (${adhoc.sets} sets):</div>
+                    <div class="adhoc-list" id="adhoc-list">
+                        ${adhocListHtml(adhoc.candidates)}
+                    </div>
                 </div>
             </div>
         `
@@ -238,7 +342,7 @@ function overlay(view: SetViewModel, options: RenderOptions): string {
     return `
         <div class="backdrop" data-action="overlay-close">
             <div class="sheet" data-action="noop">
-                <h3>Completed sets (${view.completedCount})</h3>
+                <h3>Completed (${view.completedCount})</h3>
                 ${
                     view.history.length === 0
                         ? '<div class="drawer-sub">Nothing confirmed yet.</div>'
@@ -252,7 +356,7 @@ function overlay(view: SetViewModel, options: RenderOptions): string {
                               )
                               .join('')
                 }
-                ${view.history.length > 0 ? '<button class="drawer-btn warn" type="button" data-action="undo">↶ Undo last confirmed set</button>' : ''}
+                ${view.history.length > 0 ? '<button class="drawer-btn warn" type="button" data-action="undo">↶ Undo last confirmed</button>' : ''}
                 <button class="pill wide" type="button" data-action="overlay-close">Close</button>
             </div>
         </div>
@@ -260,6 +364,22 @@ function overlay(view: SetViewModel, options: RenderOptions): string {
 }
 
 export function setScreenHtml(view: SetViewModel, options: RenderOptions): string {
+    const metaLabel =
+        view.jog !== null
+            ? '<span>Treadmill · <strong>Distance &amp; Time</strong></span>'
+            : view.isJogSession
+              ? `<span>Ad-hoc · Set <strong>${view.setNum} of ${view.totalSets}</strong></span>`
+              : `<span>Block ${view.block} · Set <strong>${view.setNum} of ${view.totalSets}</strong></span>`
+
+    const lastLine =
+        view.jog !== null
+            ? view.jog.lastJog === null
+                ? 'No recent jog history'
+                : `Last jog: ${esc(view.jog.lastJog)}`
+            : view.lastSession === null
+              ? 'No recent history'
+              : `Last session: ${esc(view.lastSession)}`
+
     return `
         ${topbar(view)}
         ${restbar(view)}
@@ -274,7 +394,7 @@ export function setScreenHtml(view: SetViewModel, options: RenderOptions): strin
 
             <div class="main">
                 <div class="meta">
-                    <span>Block ${view.block} · Set <strong>${view.setNum} of ${view.totalSets}</strong></span>
+                    ${metaLabel}
                 </div>
 
                 <div class="name-row">
@@ -283,15 +403,14 @@ export function setScreenHtml(view: SetViewModel, options: RenderOptions): strin
                 </div>
 
                 <div class="last">
-                    ${view.lastSession === null ? 'No recent history' : `Last session: ${esc(view.lastSession)}`}
+                    ${lastLine}
                 </div>
                 ${view.dropNotice === null ? '' : `<div class="drop">↓ ${esc(view.dropNotice)}</div>`}
 
-                ${weightBlock(view)}
-                ${repsBlock(view)}
+                ${view.jog !== null ? jogControls(view.jog) : `${weightBlock(view)}${repsBlock(view)}`}
 
-                <button class="confirm" type="button" data-action="confirm" ${view.confirmDisabled ? 'disabled' : ''}>
-                    ${view.confirmLabel}
+                <button class="confirm" id="confirm-btn" type="button" data-action="confirm" ${view.confirmDisabled ? 'disabled' : ''}>
+                    ${esc(view.confirmLabel)}
                 </button>
             </div>
 
