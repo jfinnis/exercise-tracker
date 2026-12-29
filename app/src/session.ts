@@ -19,6 +19,29 @@ import { parseJogInputs, parseSetToken } from './sets.ts'
 /** Rest offered after a one-off ad-hoc set; those exercises have no prescription. */
 export const ADHOC_REST_S = 60
 
+/** Seconds to get into position after Start before the hold stopwatch counts. */
+export const HOLD_PREP_S = 5
+
+export type HoldTimerPhase = 'idle' | 'countdown' | 'running' | 'stopped'
+
+/** Stopwatch state for a timed hold (Plank, Side Plank). */
+export interface HoldTimer {
+    phase: HoldTimerPhase
+    /** Seconds left in the pre-hold countdown while `phase === 'countdown'`. */
+    countdownS: number
+    /** Active hold seconds while `phase === 'running'` or `'stopped'`. */
+    elapsedS: number
+}
+
+function idleHoldTimer(): HoldTimer {
+    return { phase: 'idle', countdownS: HOLD_PREP_S, elapsedS: 0 }
+}
+
+/** Older persisted sessions predate the stopwatch, so fall back to idle. */
+export function holdTimerFor(state: SessionState): HoldTimer {
+    return state.holdTimer ?? idleHoldTimer()
+}
+
 export interface SetStep {
     kind?: 'set'
     /** 1-based superset block in this session (Program order, as reordered before starting). */
@@ -88,6 +111,8 @@ export interface SessionState {
     elapsedS: number
     paused: boolean
     restRemainingS: number | null
+    /** Stopwatch for a timed hold; resets to idle whenever the current step changes. */
+    holdTimer?: HoldTimer
     /** Prefilled/edited weight for the current step; null means "not entered". */
     weight: number | null
     reps: number
@@ -224,14 +249,6 @@ function priorSet(state: SessionState, exercise: string): SetRecord | null {
     return null
 }
 
-/** The opening weight from the last Session containing this exercise. */
-function anchoredWeight(anchor: SnapshotAnchor | undefined, exercise: string): number | null {
-    const first = anchor?.sets[0]
-    if (first === undefined) return null
-    const parsed = parseSetToken(first, loadKindFor(exercise))
-    return parsed?.weight ?? null
-}
-
 /** Keep a prior rep count inside the step's range, else prefill its top. */
 function prefilledReps(reps: number, step: SetStep): number {
     return reps >= step.repsMin ? Math.min(reps, step.repsMax) : step.repsMax
@@ -250,11 +267,11 @@ export function prefill(state: SessionState): SessionState {
         return { ...state, finished: true, restRemainingS: null, dropNotice: null }
     }
     if (isJogStep(step)) {
-        return { ...state, weight: null, reps: 0, dropNotice: null }
+        return { ...state, weight: null, reps: 0, dropNotice: null, holdTimer: idleHoldTimer() }
     }
 
     const kind = loadKindFor(step.exercise)
-    const next: SessionState = { ...state, dropNotice: null }
+    const next: SessionState = { ...state, dropNotice: null, holdTimer: idleHoldTimer() }
 
     if (kind === 'bodyweight') {
         next.weight = null
@@ -263,9 +280,9 @@ export function prefill(state: SessionState): SessionState {
     }
 
     if (kind === 'hold') {
-        next.weight =
-            priorSet(state, step.exercise)?.weight ??
-            anchoredWeight(state.anchors[step.exercise.toLowerCase()], step.exercise)
+        // Holds are timed with the stopwatch; the previous session's seconds are
+        // shown only as history, never prefilled as this set's result.
+        next.weight = null
         next.reps = 1
         return next
     }
@@ -315,6 +332,7 @@ export function startSession(input: StartInput): SessionState {
         elapsedS: 0,
         paused: false,
         restRemainingS: null,
+        holdTimer: idleHoldTimer(),
         weight: null,
         reps: 0,
         dropNotice: null,
@@ -344,6 +362,7 @@ export function startJogSession(input: StartJogInput): SessionState {
         elapsedS: 0,
         paused: false,
         restRemainingS: null,
+        holdTimer: idleHoldTimer(),
         weight: null,
         reps: 0,
         jogDistanceInput: '',
@@ -405,10 +424,11 @@ export function confirm(state: SessionState): SessionState {
     }
 
     const kind = loadKindFor(step.exercise)
-    // A weighted set with no weight cannot be written in the capture grammar;
-    // the UI disables Confirm in this state, and this guard keeps the machine
-    // honest if it is called anyway.
+    // A weighted set with no weight, or a hold with no stopped stopwatch time,
+    // cannot be written in the capture grammar; the UI disables Confirm in these
+    // states, and this guard keeps the machine honest if it is called anyway.
     if (kind === 'weighted' && state.weight === null) return state
+    if (kind === 'hold' && (state.weight === null || state.weight <= 0)) return state
 
     const record: SetRecord = {
         exercise: step.exercise,
@@ -460,16 +480,75 @@ export function togglePause(state: SessionState): SessionState {
     return { ...state, paused: !state.paused }
 }
 
+/** Advance a hold stopwatch by whole seconds, carrying countdown overflow into the hold. */
+function advanceHoldTimer(state: SessionState, seconds: number): HoldTimer {
+    const timer = holdTimerFor(state)
+    const step = state.queue[state.index]
+    if (step === undefined || isJogStep(step) || loadKindFor(step.exercise) !== 'hold') {
+        return timer
+    }
+    if (timer.phase === 'countdown') {
+        const remaining = timer.countdownS - seconds
+        if (remaining > 0) return { ...timer, countdownS: remaining }
+        return { phase: 'running', countdownS: 0, elapsedS: timer.elapsedS - remaining }
+    }
+    if (timer.phase === 'running') {
+        return { ...timer, elapsedS: timer.elapsedS + seconds }
+    }
+    return timer
+}
+
 /**
- * Advance the clocks by `seconds`. Pausing freezes both the workout clock and
- * the rest countdown; paused time never reaches `duration:` (ADR-0012).
+ * Advance the clocks by `seconds`. Pausing freezes the workout clock, the rest
+ * countdown and any hold stopwatch; paused time never reaches `duration:`
+ * (ADR-0012).
  */
 export function tick(state: SessionState, seconds = 1): SessionState {
     if (state.finished) return state
     if (state.paused) return state
     const restAfter =
         state.restRemainingS === null ? null : Math.max(0, state.restRemainingS - seconds)
-    return { ...state, elapsedS: state.elapsedS + seconds, restRemainingS: restAfter }
+    return {
+        ...state,
+        elapsedS: state.elapsedS + seconds,
+        restRemainingS: restAfter,
+        holdTimer: advanceHoldTimer(state, seconds),
+    }
+}
+
+/**
+ * Start the hold stopwatch: a 5-second prep countdown (grey/pending) runs first,
+ * then the stopwatch counts up (green) until `stopHoldTimer`.
+ */
+export function startHoldTimer(state: SessionState): SessionState {
+    const step = state.queue[state.index]
+    if (step === undefined || isJogStep(step) || loadKindFor(step.exercise) !== 'hold') return state
+    const timer = holdTimerFor(state)
+    if (timer.phase === 'countdown' || timer.phase === 'running') return state
+    return {
+        ...state,
+        weight: null,
+        holdTimer: { phase: 'countdown', countdownS: HOLD_PREP_S, elapsedS: 0 },
+    }
+}
+
+/** Abort the prep countdown before the hold starts, leaving the set unrecorded. */
+export function cancelHoldTimer(state: SessionState): SessionState {
+    if (holdTimerFor(state).phase !== 'countdown') return state
+    return { ...state, weight: null, holdTimer: idleHoldTimer() }
+}
+
+/** Stop an active hold: its elapsed seconds become the set's value for Confirm. */
+export function stopHoldTimer(state: SessionState): SessionState {
+    const step = state.queue[state.index]
+    if (step === undefined || isJogStep(step) || loadKindFor(step.exercise) !== 'hold') return state
+    const timer = holdTimerFor(state)
+    if (timer.phase !== 'running') return state
+    return {
+        ...state,
+        weight: timer.elapsedS,
+        holdTimer: { phase: 'stopped', countdownS: 0, elapsedS: timer.elapsedS },
+    }
 }
 
 export function adjustRest(state: SessionState, deltaSeconds: number): SessionState {

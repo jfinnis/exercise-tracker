@@ -81,6 +81,21 @@ function restbar(view: SetViewModel): string {
     `
 }
 
+function holdBlock(view: SetViewModel): string {
+    const hold = view.holdTimer
+    if (hold === null) return ''
+    return `
+        <div class="hold-control" id="hold-control" data-phase="${hold.phase}">
+            <div class="hold-head">
+                <div class="control-label">Hold</div>
+                <div class="control-sub">${esc(hold.status)}</div>
+            </div>
+            <div class="hold-time" id="hold-time">${esc(hold.display)}</div>
+            <button class="hold-toggle" type="button" data-action="${hold.action}">${esc(hold.actionLabel)}</button>
+        </div>
+    `
+}
+
 function weightBlock(view: SetViewModel): string {
     if (view.kind === 'bodyweight') {
         return `
@@ -407,7 +422,13 @@ export function setScreenHtml(view: SetViewModel, options: RenderOptions): strin
                 </div>
                 ${view.dropNotice === null ? '' : `<div class="drop">↓ ${esc(view.dropNotice)}</div>`}
 
-                ${view.jog !== null ? jogControls(view.jog) : `${weightBlock(view)}${repsBlock(view)}`}
+                ${
+                    view.jog !== null
+                        ? jogControls(view.jog)
+                        : view.kind === 'hold'
+                          ? holdBlock(view)
+                          : `${weightBlock(view)}${repsBlock(view)}`
+                }
 
                 <button class="confirm" id="confirm-btn" type="button" data-action="confirm" ${view.confirmDisabled ? 'disabled' : ''}>
                     ${esc(view.confirmLabel)}

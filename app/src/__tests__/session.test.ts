@@ -3,12 +3,14 @@ import { PROGRAM, type Routine } from '../../../src/program/program.ts'
 import type { SnapshotAnchor } from '../../../src/snapshot.ts'
 import {
     buildQueue,
+    cancelHoldTimer,
     completedJogs,
     confirm,
     currentStep,
     editCompleted,
     editCompletedJog,
     finish,
+    holdTimerFor,
     insertAdhocExercise,
     isJogStep,
     moveBlock,
@@ -17,14 +19,17 @@ import {
     remainingBlocks,
     reorderRemainingBlocks,
     resume,
+    type SessionState,
     setJogInputs,
     setReps,
     setWeight,
     skipExercise,
+    startHoldTimer,
     startJogSession,
     startSession,
     stepRepsBy,
     stepWeightBy,
+    stopHoldTimer,
     substituteExercise,
     tick,
     togglePause,
@@ -253,7 +258,7 @@ describe('prefill', () => {
         expect(state.reps).toBe(10)
     })
 
-    test('holds prefill seconds from the anchor and are a single rep', () => {
+    test('holds start with an idle stopwatch and are a single rep', () => {
         let state = startSession({
             routine: synthetic(['Pushup', 'Plank']),
             week: 6,
@@ -262,8 +267,9 @@ describe('prefill', () => {
         })
         state = confirm(state)
         expect(currentStep(state)?.exercise).toBe('Plank')
-        expect(state.weight).toBe(60)
+        expect(state.weight).toBeNull()
         expect(state.reps).toBe(1)
+        expect(holdTimerFor(state)).toEqual({ phase: 'idle', countdownS: 5, elapsedS: 0 })
     })
 
     test('an anchor above the Period top of range is clamped to repsMax', () => {
@@ -311,6 +317,124 @@ describe('prefill', () => {
         for (let i = 0; i < 2; i++) state = confirm(state)
         expect(currentStep(state)).toMatchObject({ exercise: 'BB Squat', setNum: 2 })
         expect(state.reps).toBe(12)
+    })
+})
+
+describe('hold stopwatch', () => {
+    function plankState(sets = 1): SessionState {
+        return startSession({
+            routine: synthetic(['Plank'], sets),
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+    }
+
+    test('counts down 5s, then counts up, stops, and records whole seconds on confirm', () => {
+        let state = plankState()
+        expect(confirm(state).completed).toHaveLength(0)
+
+        state = startHoldTimer(state)
+        expect(state.weight).toBeNull()
+        expect(holdTimerFor(state)).toEqual({ phase: 'countdown', countdownS: 5, elapsedS: 0 })
+
+        state = tick(state, 1)
+        expect(holdTimerFor(state)).toEqual({ phase: 'countdown', countdownS: 4, elapsedS: 0 })
+
+        state = tick(state, 4)
+        expect(holdTimerFor(state)).toEqual({ phase: 'running', countdownS: 0, elapsedS: 0 })
+        expect(confirm(state).completed).toHaveLength(0)
+
+        state = tick(state, 37)
+        expect(holdTimerFor(state)).toEqual({ phase: 'running', countdownS: 0, elapsedS: 37 })
+        expect(confirm(state).completed).toHaveLength(0)
+
+        state = stopHoldTimer(state)
+        expect(state.weight).toBe(37)
+        expect(holdTimerFor(state)).toEqual({ phase: 'stopped', countdownS: 0, elapsedS: 37 })
+
+        state = confirm(state)
+        expect(state.completed[0]).toMatchObject({
+            exercise: 'Plank',
+            weight: 37,
+            isHold: true,
+            reps: 1,
+        })
+    })
+
+    test('a throttled catch-up tick carries countdown overflow into hold time', () => {
+        let state = startHoldTimer(plankState())
+        state = tick(state, 7)
+        expect(holdTimerFor(state)).toEqual({ phase: 'running', countdownS: 0, elapsedS: 2 })
+
+        state = tick(state, 3)
+        expect(holdTimerFor(state)).toEqual({ phase: 'running', countdownS: 0, elapsedS: 5 })
+    })
+
+    test('pause freezes the countdown and the active hold clock', () => {
+        let state = startHoldTimer(plankState())
+        state = tick(state, 2)
+        state = togglePause(state)
+        state = tick(state, 10)
+        expect(holdTimerFor(state)).toEqual({ phase: 'countdown', countdownS: 3, elapsedS: 0 })
+        expect(state.elapsedS).toBe(2)
+
+        state = togglePause(state)
+        state = tick(state, 3)
+        expect(holdTimerFor(state)).toEqual({ phase: 'running', countdownS: 0, elapsedS: 0 })
+        state = tick(state, 8)
+        state = togglePause(state)
+        state = tick(state, 15)
+        expect(holdTimerFor(state)).toEqual({ phase: 'running', countdownS: 0, elapsedS: 8 })
+        expect(state.elapsedS).toBe(13)
+    })
+
+    test('cancel aborts the countdown; start restarts a stopped hold; invalid actions are no-ops', () => {
+        let state = startHoldTimer(plankState())
+        state = cancelHoldTimer(state)
+        expect(holdTimerFor(state)).toEqual({ phase: 'idle', countdownS: 5, elapsedS: 0 })
+
+        state = startHoldTimer(state)
+        expect(stopHoldTimer(state)).toBe(state)
+
+        state = tick(state, 5)
+        expect(startHoldTimer(state)).toBe(state)
+        state = tick(state, 10)
+        state = stopHoldTimer(state)
+        expect(state.weight).toBe(10)
+
+        state = startHoldTimer(state)
+        expect(state.weight).toBeNull()
+        expect(holdTimerFor(state)).toEqual({ phase: 'countdown', countdownS: 5, elapsedS: 0 })
+    })
+
+    test('stopping at zero cannot be confirmed, and the next hold resets to idle', () => {
+        let state = startHoldTimer(plankState(2))
+        state = tick(state, 5)
+        state = stopHoldTimer(state)
+        expect(state.weight).toBe(0)
+        expect(confirm(state).completed).toHaveLength(0)
+
+        state = startHoldTimer(state)
+        state = tick(state, 5)
+        state = tick(state, 12)
+        state = stopHoldTimer(state)
+        state = confirm(state)
+        expect(currentStep(state)?.exercise).toBe('Plank')
+        expect(state.weight).toBeNull()
+        expect(holdTimerFor(state)).toEqual({ phase: 'idle', countdownS: 5, elapsedS: 0 })
+    })
+
+    test('hold timer actions are ignored outside a hold step', () => {
+        const state = startSession({
+            routine: synthetic(['Pushup'], 1),
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+        expect(startHoldTimer(state)).toBe(state)
+        expect(cancelHoldTimer(state)).toBe(state)
+        expect(stopHoldTimer(state)).toBe(state)
     })
 })
 

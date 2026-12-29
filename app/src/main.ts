@@ -20,6 +20,7 @@ import {
 } from './persistence.ts'
 import {
     adjustRest,
+    cancelHoldTimer,
     clearRest,
     completedJogs,
     confirm,
@@ -27,6 +28,7 @@ import {
     editCompleted,
     editCompletedJog,
     finish,
+    holdTimerFor,
     insertAdhocExercise,
     isJogRecord,
     isJogStep,
@@ -40,10 +42,12 @@ import {
     setReps,
     setWeight,
     skipExercise,
+    startHoldTimer,
     startJogSession,
     startSession,
     stepRepsBy,
     stepWeightBy,
+    stopHoldTimer,
     substituteExercise,
     tick,
     togglePause,
@@ -212,11 +216,18 @@ function advanceSessionClock(): void {
     const seconds = wholeSecondsSince(clockAnchor, performance.now())
     if (seconds === 0) return
 
-    const before = session.restRemainingS
+    const beforeRest = session.restRemainingS
+    const beforeHoldPhase = holdTimerFor(session).phase
     session = tick(session, seconds)
-    if (session.restRemainingS === 0 && before !== 0) {
+    const holdGo = beforeHoldPhase === 'countdown' && holdTimerFor(session).phase === 'running'
+    if (holdGo) signalHoldGo()
+    if (session.restRemainingS === 0 && beforeRest !== 0) {
         signalRestDone()
         void showRestDoneNotification(nextLabel())
+        render()
+        return
+    }
+    if (holdGo) {
         render()
         return
     }
@@ -244,6 +255,13 @@ function updateClocks(): void {
     const rest = document.querySelector<HTMLElement>('#rest-time')
     if (rest !== null && session.restRemainingS !== null) {
         rest.textContent = formatDuration(session.restRemainingS)
+    }
+    const holdTime = document.querySelector<HTMLElement>('#hold-time')
+    if (holdTime !== null) {
+        const timer = holdTimerFor(session)
+        holdTime.textContent = formatDuration(
+            timer.phase === 'countdown' ? timer.countdownS : timer.elapsedS
+        )
     }
 }
 
@@ -289,6 +307,15 @@ function signalRestDone(): void {
     chimeNote(audio, now + 0.26, 783.99, 0.3)
     chimeNote(audio, now + 0.62, 1046.5, 0.22)
     chimeNote(audio, now + 0.88, 783.99, 0.34)
+}
+
+/** Prep countdown reached zero: a short rising "go" cue plus a buzz. */
+function signalHoldGo(): void {
+    navigator.vibrate?.(180)
+    if (audio === null) return
+    const now = audio.currentTime
+    chimeNote(audio, now, 880, 0.16)
+    chimeNote(audio, now + 0.17, 1174.66, 0.26)
 }
 
 // ---------------------------------------------------------------- wake lock
@@ -954,6 +981,16 @@ function handleAction(event: MouseEvent): void {
         return
     }
     switch (action) {
+        case 'hold-start':
+            ensureAudio()
+            session = startHoldTimer(session)
+            break
+        case 'hold-cancel':
+            session = cancelHoldTimer(session)
+            break
+        case 'hold-stop':
+            session = stopHoldTimer(session)
+            break
         case 'confirm':
             // The first user gesture is where the audio pipeline is unlocked;
             // doing it here keeps unrelated taps (preview, address) instant.

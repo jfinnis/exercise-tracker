@@ -7,8 +7,10 @@ import {
     type SessionState,
     setJogInputs,
     setReps,
+    startHoldTimer,
     startJogSession,
     startSession,
+    stopHoldTimer,
     tick,
 } from '../session.ts'
 import { setScreenHtml } from '../set-screen.ts'
@@ -86,7 +88,7 @@ describe('setScreenModel', () => {
         expect(model.lastSession).toBeNull()
     })
 
-    test('bodyweight shows bw, and holds show seconds without a reps control', () => {
+    test('bodyweight shows bw, and holds show an idle stopwatch without a reps control', () => {
         let state = startSession({
             routine: synthetic(['Pushup', 'Plank']),
             week: 6,
@@ -105,11 +107,79 @@ describe('setScreenModel', () => {
         const plank = setScreenModel(state)
         expect(plank).toMatchObject({
             kind: 'hold',
-            weight: 60,
+            weight: null,
             reps: 1,
             weightUnit: 's',
-            confirmLabel: 'Confirm Set · 60s',
+            confirmLabel: 'Confirm Set',
+            confirmDisabled: true,
+            holdTimer: {
+                phase: 'idle',
+                display: '00:00',
+                actionLabel: 'Start',
+                action: 'hold-start',
+            },
         })
+    })
+
+    test('hold stopwatch models the countdown, running, and stopped phases', () => {
+        const modelOf = (state: SessionState) => {
+            const model = setScreenModel(state)
+            if (model === null) throw new Error('expected a model')
+            return model
+        }
+        let state = startSession({
+            routine: synthetic(['Plank'], 1),
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+        state = startHoldTimer(state)
+        const countdown = modelOf(state)
+        expect(countdown.holdTimer).toMatchObject({
+            phase: 'countdown',
+            display: '00:05',
+            actionLabel: 'Cancel',
+            action: 'hold-cancel',
+        })
+        expect(countdown.confirmDisabled).toBe(true)
+        const countdownHtml = setScreenHtml(countdown, { overlay: null, catalog: [] })
+        expect(countdownHtml).toContain('data-phase="countdown"')
+        expect(countdownHtml).toContain('data-action="hold-cancel"')
+        expect(countdownHtml).not.toContain('data-action="weight-up"')
+
+        state = tick(state, 5)
+        const running = modelOf(state)
+        expect(running.holdTimer).toMatchObject({
+            phase: 'running',
+            display: '00:00',
+            actionLabel: 'Stop',
+            action: 'hold-stop',
+        })
+        expect(running.confirmDisabled).toBe(true)
+
+        state = tick(state, 42)
+        const holding = modelOf(state)
+        expect(holding.holdTimer).toMatchObject({ phase: 'running', display: '00:42' })
+        const runningHtml = setScreenHtml(holding, { overlay: null, catalog: [] })
+        expect(runningHtml).toContain('data-phase="running"')
+        expect(runningHtml).toContain('data-action="hold-stop"')
+
+        state = stopHoldTimer(state)
+        const stopped = modelOf(state)
+        expect(stopped).toMatchObject({
+            weight: 42,
+            confirmLabel: 'Confirm Set · 42s',
+            confirmDisabled: false,
+            holdTimer: {
+                phase: 'stopped',
+                display: '00:42',
+                actionLabel: 'Start again',
+                action: 'hold-start',
+            },
+        })
+        const stoppedHtml = setScreenHtml(stopped, { overlay: null, catalog: [] })
+        expect(stoppedHtml).toContain('data-phase="stopped"')
+        expect(stoppedHtml).toContain('Confirm Set · 42s')
     })
 
     test('passes the drop notice through and reports the prior set', () => {

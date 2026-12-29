@@ -8,6 +8,8 @@ import type { SnapshotAnchor } from '../../src/snapshot.ts'
 import {
     type CompletedRecord,
     currentStep,
+    type HoldTimerPhase,
+    holdTimerFor,
     isJogRecord,
     isJogStep,
     type SessionState,
@@ -38,6 +40,15 @@ export interface JogControlModel {
     pace: string | null
 }
 
+export interface HoldTimerModel {
+    phase: HoldTimerPhase
+    /** Countdown remaining (countdown) or elapsed hold time (running/stopped), MM:SS. */
+    display: string
+    status: string
+    actionLabel: string
+    action: 'hold-start' | 'hold-cancel' | 'hold-stop'
+}
+
 export interface SetViewModel {
     isJogSession: boolean
     clock: string
@@ -53,6 +64,8 @@ export interface SetViewModel {
     kind: LoadKind
     /** Non-null when the current step is a treadmill Jog rather than a Set. */
     jog: JogControlModel | null
+    /** Non-null when the current step is a timed hold (Plank, Side Plank). */
+    holdTimer: HoldTimerModel | null
     /** e.g. `50x10, 50x10, 45x9` from the last Session containing this exercise. */
     lastSession: string | null
     /** e.g. `BB Squat (150x10)` — the most recently confirmed item today. */
@@ -94,6 +107,44 @@ const COMMON_ADHOC = [
 
 function recordToken(record: CompletedRecord): string {
     return isJogRecord(record) ? formatJogToken(record) : formatSetToken(record)
+}
+
+function holdTimerModel(state: SessionState): HoldTimerModel {
+    const timer = holdTimerFor(state)
+    switch (timer.phase) {
+        case 'countdown':
+            return {
+                phase: 'countdown',
+                display: formatDuration(timer.countdownS),
+                status: 'Get ready',
+                actionLabel: 'Cancel',
+                action: 'hold-cancel',
+            }
+        case 'running':
+            return {
+                phase: 'running',
+                display: formatDuration(timer.elapsedS),
+                status: 'Holding — tap Stop when done',
+                actionLabel: 'Stop',
+                action: 'hold-stop',
+            }
+        case 'stopped':
+            return {
+                phase: 'stopped',
+                display: formatDuration(timer.elapsedS),
+                status: 'Stopped — confirm to log',
+                actionLabel: 'Start again',
+                action: 'hold-start',
+            }
+        default:
+            return {
+                phase: 'idle',
+                display: formatDuration(0),
+                status: '5s countdown, then times your hold',
+                actionLabel: 'Start',
+                action: 'hold-start',
+            }
+    }
 }
 
 function stepLabel(step: Step): string {
@@ -169,6 +220,7 @@ export function setScreenModel(state: SessionState): SetViewModel | null {
                         : formatLastJog(state.lastJog),
                 pace: parsed === null ? null : formatJogPace(parsed.distanceMi, parsed.durationS),
             },
+            holdTimer: null,
             lastSession: null,
             dropNotice: null,
             weight: null,
@@ -188,9 +240,15 @@ export function setScreenModel(state: SessionState): SetViewModel | null {
     const weightForSteps = state.weight ?? 0
     const weightUnit = kind === 'hold' ? 's' : 'lb'
 
+    const holdReady =
+        kind === 'hold' &&
+        state.weight !== null &&
+        state.weight > 0 &&
+        holdTimerFor(state).phase === 'stopped'
+
     let confirmLabel = 'Confirm Set'
     if (kind === 'hold') {
-        confirmLabel = `Confirm Set · ${state.weight ?? 0}s`
+        confirmLabel = holdReady ? `Confirm Set · ${state.weight ?? 0}s` : 'Confirm Set'
     } else if (kind === 'bodyweight') {
         confirmLabel = `Confirm Set · bw × ${state.reps}`
     } else if (state.weight !== null) {
@@ -205,6 +263,7 @@ export function setScreenModel(state: SessionState): SetViewModel | null {
         repsMax: step.repsMax,
         kind,
         jog: null,
+        holdTimer: kind === 'hold' ? holdTimerModel(state) : null,
         lastSession:
             anchor === undefined || anchor.sets.length === 0 ? null : anchor.sets.join(', '),
         dropNotice: state.dropNotice,
@@ -214,7 +273,8 @@ export function setScreenModel(state: SessionState): SetViewModel | null {
         incrementDown: decrementFor(step.exercise, weightForSteps),
         weightUnit,
         confirmLabel,
-        confirmDisabled: kind === 'weighted' && state.weight === null,
+        confirmDisabled:
+            kind === 'weighted' ? state.weight === null : kind === 'hold' ? !holdReady : false,
     }
 }
 

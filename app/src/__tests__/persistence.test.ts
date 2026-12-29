@@ -11,7 +11,14 @@ import {
     saveAddress,
     saveSession,
 } from '../persistence.ts'
-import { insertAdhocExercise, setJogInputs, startJogSession, startSession } from '../session.ts'
+import {
+    insertAdhocExercise,
+    setJogInputs,
+    startHoldTimer,
+    startJogSession,
+    startSession,
+    tick,
+} from '../session.ts'
 
 const routine: Routine = {
     name: 'Test Routine',
@@ -76,6 +83,36 @@ describe('session persistence', () => {
         jogSession = setJogInputs(jogSession, { distance: '3.1', minutes: '27', seconds: '44' })
         expect(saveSession(store, jogSession, false, '2026-12-28T16:00:00.000Z')).toBe(true)
         expect(loadSession(store)?.state).toEqual(jogSession)
+    })
+
+    test('round-trips a hold stopwatch mid-countdown', () => {
+        const store = memoryStore()
+        const holdRoutine: Routine = {
+            ...routine,
+            periodGroups: {
+                A: [],
+                B: [],
+                C: [
+                    {
+                        exercises: ['Plank'],
+                        sets: 1,
+                        repsMin: 8,
+                        reps: 10,
+                        restBetweenExercises: 0,
+                        restBetweenRounds: 60,
+                    },
+                ],
+            },
+        }
+        let holdSession = startSession({
+            routine: holdRoutine,
+            week: 6,
+            period: 'C',
+            anchors: {},
+        })
+        holdSession = tick(startHoldTimer(holdSession), 2)
+        expect(saveSession(store, holdSession, false, '2026-12-28T16:00:00.000Z')).toBe(true)
+        expect(loadSession(store)?.state).toEqual(holdSession)
     })
 
     test('a saved awaitingSend flag survives', () => {
